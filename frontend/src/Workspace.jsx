@@ -38,6 +38,9 @@ export default function Workspace({ api, user }) {
   const [alert, setAlert] = useState(null)
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState('')
+  const [recording, setRecording] = useState(false)
+  const [scan, setScan] = useState(null)
+  const [generated, setGenerated] = useState(null)
 
   async function refresh() {
     try {
@@ -63,6 +66,49 @@ export default function Workspace({ api, user }) {
   }
 
   const videoFor = name => videos.find(v => v.exercise.toLowerCase() === name.toLowerCase())
+  async function scanPhoto(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+    if (file.size > 8_000_000) { setMessage('Image must be under 8 MB.'); return }
+    await action(async () => {
+      const image_base64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result).split(',')[1])
+        reader.onerror = reject
+        reader.readAsDataURL(file)
+      })
+      setScan(await api('/api/nutrition/photo-scan', {
+        method: 'POST', body: JSON.stringify({ image_base64 }),
+      }))
+    })
+  }
+  async function recordQuestion() {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      setMessage('Microphone recording is unavailable in this browser.')
+      return
+    }
+    setMessage('')
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const chunks = []
+      const recorder = new MediaRecorder(stream)
+      recorder.ondataavailable = e => chunks.push(e.data)
+      recorder.onstop = async () => {
+        stream.getTracks().forEach(track => track.stop())
+        setRecording(false)
+        try {
+          const audio = new Blob(chunks, { type: recorder.mimeType })
+          const transcript = await api('/api/voice/transcribe', {
+            method: 'POST', headers: { 'Content-Type': audio.type }, body: audio,
+          })
+          setQuestion(transcript.transcript)
+        } catch (error) { setMessage(error.message) }
+      }
+      recorder.start()
+      setRecording(true)
+      setTimeout(() => { if (recorder.state === 'recording') recorder.stop() }, 10000)
+    } catch (error) { setMessage(error.message) }
+  }
   return <div className="mt-12">
     <nav aria-label="Workspace sections" className="mb-8 flex flex-wrap gap-2">
       {['training', 'nutrition', 'squads', 'readiness', 'coach'].map(name =>
@@ -127,10 +173,20 @@ export default function Workspace({ api, user }) {
             <p className="font-semibold">{e.name} <span className="text-sm font-normal text-[#bcb4a5]">· {e.category}</span></p>
             {e.equipment_notes && <p className="mt-1 text-sm text-[#bcb4a5]">{e.equipment_notes}</p>}
             {videoFor(e.name) && <a className="mt-3 inline-block text-sm text-[#e5a74c] underline" href={videoFor(e.name).url} target="_blank" rel="noopener noreferrer">{videoFor(e.name).title} · {videoFor(e.name).creator} ↗</a>}
+            <button className="mt-3 block text-sm text-[#e5a74c] underline" onClick={() => action(async () => {
+              const output = await api('/api/visuals', { method: 'POST', body: JSON.stringify({
+                kind: 'exercise', prompt: `Illustration of ${e.name} exercise; neutral anatomical guide without labels`,
+              }) })
+              const blob = await api(`/api/visuals/${output.image_id}`, { asBlob: true })
+              if (generated?.url) URL.revokeObjectURL(generated.url)
+              setGenerated({ name: e.name, url: URL.createObjectURL(blob) })
+            })}>Generate illustration locally</button>
           </div>)}
           {videos.filter(v => !exercises.some(e => e.name === v.exercise)).map(v =>
             <a key={v.exercise} className="rounded-xl border border-[#504a3e] p-4 text-[#e5a74c] underline" target="_blank" rel="noopener noreferrer" href={v.url}>{v.exercise}: {v.title} · {v.creator} ↗</a>)}
         </div>
+        {generated && <div className="mt-6"><p className="mb-2 text-sm text-[#e5a74c]">Generated illustration · {generated.name}. Verify form independently.</p>
+          <img src={generated.url} alt={`Generated illustration for ${generated.name}`} className="max-w-sm rounded-xl" /></div>}
         <h3 className="mt-8 text-lg font-semibold">Recent sessions</h3>
         {workouts.slice(0, 5).map(w => <p key={w.id} className="mt-2 text-sm text-[#bcb4a5]">{w.date} · {w.split_type} · {w.completed_at ? 'Complete' : 'In progress'}</p>)}
       </section>
@@ -153,6 +209,14 @@ export default function Workspace({ api, user }) {
         </form>
         <h3 className="mt-8 font-semibold">Recent meals</h3>
         {food.slice(0, 5).map(f => <p className="mt-2 text-sm text-[#bcb4a5]" key={f.id}>{f.date} · {f.meal_name} · {f.calories} kcal</p>)}
+        <h3 className="mt-8 font-semibold">Photo estimate</h3>
+        <p className="mt-2 text-sm text-[#bcb4a5]">Local model required. Photos cannot establish ingredients or allergy safety.</p>
+        <input className="mt-4 block max-w-full text-sm" type="file" accept="image/png,image/jpeg" onChange={scanPhoto} />
+        {scan && <div className="mt-4 rounded-xl bg-[#171715] p-4 text-sm">
+          <p>Model suggests: {scan.items.join(', ') || 'Unknown'}.</p>
+          <p>Estimated calories: {scan.estimated.calories_min ?? '?'}–{scan.estimated.calories_max ?? '?'}.</p>
+          <p className="text-[#e5a74c]">Allergens unverified. Check the full label before logging.</p>
+        </div>}
       </section>
       <section className="box">
         <h2 className="text-2xl font-semibold">Event fueling planner</h2>
@@ -240,7 +304,17 @@ export default function Workspace({ api, user }) {
         <label className="block text-sm">Ask about your training<textarea className="field min-h-28" value={question} onChange={e => setQuestion(e.target.value)} required /></label>
         <button className="btn">Ask local coach</button>
       </form>
+      <button className="mt-4 rounded-xl border border-[#e5a74c] px-4 py-3 text-sm" onClick={recordQuestion}
+        disabled={recording}>{recording ? 'Recording for up to 10 seconds…' : 'Dictate question with local model'}</button>
       {answer && <div className="mt-7 whitespace-pre-wrap rounded-xl bg-[#171715] p-5 text-sm leading-7"><p className="mb-2 text-xs font-semibold uppercase text-[#e5a74c]">Generated response</p>{answer}</div>}
+      {answer && <button className="mt-4 rounded-xl border border-[#e5a74c] px-4 py-3 text-sm"
+        onClick={() => action(async () => {
+          const audio = await api('/api/voice/speak', { method: 'POST', body: JSON.stringify({ text: answer.slice(0, 500) }), asBlob: true })
+          const url = URL.createObjectURL(audio)
+          const player = new Audio(url)
+          player.onended = () => URL.revokeObjectURL(url)
+          await player.play()
+        })}>Speak answer locally</button>}
     </section>}
   </div>
 }

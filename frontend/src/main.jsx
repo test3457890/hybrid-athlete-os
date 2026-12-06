@@ -4,14 +4,16 @@ import Workspace from './Workspace.jsx'
 import './style.css'
 
 async function request(path, options = {}, token) {
+  const { asBlob, ...fetchOptions } = options
   const response = await fetch(path, {
-    ...options,
+    ...fetchOptions,
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
+      ...fetchOptions.headers,
     },
   })
+  if (asBlob && response.ok) return response.blob()
   const body = await response.json()
   if (!response.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'Request failed')
   return body

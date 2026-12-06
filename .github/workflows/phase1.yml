@@ -1,4 +1,4 @@
-name: Phase 1 checks
+name: App checks
 on:
   pull_request:
   push:

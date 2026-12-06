@@ -2,7 +2,7 @@
 
 Local training app in active development. The FastAPI backend has SQLite accounts, admin/member roles, single-use invites, workouts with set history and volume comparisons, opt-in squad feeds, food logs with ingredient screening, event fueling plans, manual readiness check-ins, exports, and optional Ollama chat. The React UI exposes these workflows.
 
-**Current limits:** The PWA caches the interface, but authenticated actions require a reachable local server. Wearable API syncing, meal photo recognition, automatic nutrition estimates, image generation, voice synthesis/transcription, native mobile health plugins, and offline writes are not yet implemented. The food ingredient screen is a conservative text check, not a guarantee of safety.
+**Current limits:** The PWA caches the interface, but authenticated actions require a reachable local server. Wearable API syncing, native mobile health plugins, full training templates, automatic nutrition targets, and offline writes are not yet implemented. Vision scans, image generation, and speech require separately installed local models and have not been integration tested with a running model. The food ingredient screen is a conservative text check, not a guarantee of safety.
 
 ## Requirements
 
@@ -51,6 +51,12 @@ The seed command is safe to rerun: it preserves the existing admin password and 
 
 Run [Ollama](https://docs.ollama.com/) locally and install a model matching `ATHLETE_OLLAMA_MODEL` (defaults to `gemma4:12b`). Install `backend/requirements-ai.txt` for local Chroma vector retrieval and pull `nomic-embed-text` for embeddings. Without Chroma, the coach uses the latest five account-specific records. The model is required for chat; requests return a clear error when it is unavailable. The coach never sends data to a cloud fallback.
 
+For voice transcription and synthesis, install `backend/requirements-voice.txt`, install the desired faster-whisper model on the same machine in advance, and install the system speech dependency required by Kokoro (for example `espeak-ng`). Voice recordings are discarded after transcription. Browser microphone permission is requested only when you choose Dictate.
+
+For food photos, use the optional local Ollama vision model. Scans remain flagged as unverified and are never silently copied into the food log. Scan images are stored under `data/photos/<user id>/` and can be deleted through `DELETE /api/nutrition/photo-scan/{id}`.
+
+For generated illustrations, configure `ATHLETE_COMFY_WORKFLOW` with the absolute path to an exported ComfyUI API workflow JSON and `ATHLETE_COMFY_TEXT_NODE` with the workflow's positive prompt node ID. Set `ATHLETE_COMFY_URL` when the service is not on localhost port 8188. Output PNGs are stored per user under `data/generated_images/`. Generated exercise form images can be inaccurate; use the linked instructor videos as a reference.
+
 ## Docker
 
 Set `ATHLETE_JWT_SECRET`, `ATHLETE_ADMIN_PASSWORD`, and `ATHLETE_ADMIN_ALLERGENS` in your shell (as in the local setup above), then run:
@@ -64,4 +70,4 @@ Open `http://127.0.0.1:5173`. Docker data is stored in named volumes. The Ollama
 
 ## Exercise videos
 
-The exercise library includes external links for squat, deadlift, and bench press demonstrations from Starting Strength. Videos require internet; the links do not run through the local coach. Training advice and generated exercise diagrams should be checked with a qualified trainer when technique is uncertain.
+The exercise library includes external links for squat, deadlift, and bench press demonstrations from Starting Strength, plus row and push-up demonstrations from NASM. Videos require internet; the links do not run through the local coach. Training advice and generated exercise diagrams should be checked with a qualified trainer when technique is uncertain.

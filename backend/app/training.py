@@ -13,6 +13,8 @@ VIDEOS = {
     "Deadlift": ("Learning to Deadlift", "Starting Strength", "https://www.youtube.com/watch?v=p2OPUi4xGrM"),
     "Bench Press": ("Learning to Bench Press", "Starting Strength", "https://www.youtube.com/watch?v=rxD321l2svE"),
     "Chest/Bench Press": ("Learning to Bench Press", "Starting Strength", "https://www.youtube.com/watch?v=rxD321l2svE"),
+    "Row": ("Seated Machine Row: Close Grip", "NASM", "https://www.youtube.com/watch?v=k0cTJCfxa0Y"),
+    "Push-Up": ("How to do a Push-Up", "NASM", "https://www.youtube.com/watch?v=WDIpL0pjun0"),
 }
 
 
