@@ -63,3 +63,10 @@ def test_workout_diff_and_friend_isolation(tmp_path, monkeypatch):
     assert '"name": "member"' not in system_prompts[0]  # this member did not opt in
     assert c.post("/api/workouts", json={"date": "2026-12-06", "split_type": "upper",
                                           "squad_id": 99999}, headers=mh).status_code == 403
+    offline = {"date": "2026-12-06", "split_type": "upper", "exercise_name": "Push-Up",
+               "category": "upper", "weight": 0, "reps": 12, "client_entry_id": "offline-workout-0001"}
+    saved = c.post("/api/workouts/offline", headers=mh, json=offline)
+    replay = c.post("/api/workouts/offline", headers=mh, json=offline)
+    assert saved.status_code == replay.status_code == 201
+    assert saved.json()["id"] == replay.json()["id"]
+    assert len(c.get("/api/workouts", headers=mh).json()) == 1
