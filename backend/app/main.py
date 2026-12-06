@@ -1,0 +1,120 @@
+import hashlib
+import os
+import secrets
+import sqlite3
+from datetime import UTC, datetime, timedelta
+
+import jwt
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jwt.exceptions import InvalidTokenError
+from pydantic import BaseModel, Field
+from pwdlib import PasswordHash
+
+from .database import connect, initialize
+
+passwords = PasswordHash.recommended()
+bearer = HTTPBearer()
+
+
+class Credentials(BaseModel):
+    username: str = Field(min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_]+$")
+    password: str = Field(min_length=12, max_length=256)
+
+
+class Registration(Credentials):
+    invite_code: str
+    blocked_allergens: list[str] = Field(default_factory=list)
+
+
+def public_user(row):
+    return {
+        "id": row["id"], "username": row["username"], "role": row["role"],
+        "active_mode": row["active_mode"],
+    }
+
+
+def create_app():
+    secret = os.environ.get("ATHLETE_JWT_SECRET", "")
+    if len(secret) < 32:
+        raise RuntimeError("Set ATHLETE_JWT_SECRET to a random string of at least 32 characters")
+    initialize()
+    app = FastAPI(title="Hybrid Athlete OS", version="0.1.0")
+
+    def current_user(auth: HTTPAuthorizationCredentials = Depends(bearer)):
+        try:
+            payload = jwt.decode(auth.credentials, secret, algorithms=["HS256"])
+            user_id = int(payload["sub"])
+        except (InvalidTokenError, KeyError, TypeError, ValueError):
+            raise HTTPException(401, "Invalid or expired token") from None
+        with connect() as db:
+            row = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+        if row is None:
+            raise HTTPException(401, "Account unavailable")
+        return public_user(row)
+
+    def admin(user=Depends(current_user)):
+        if user["role"] != "admin":
+            raise HTTPException(403, "Admin access required")
+        return user
+
+    def token_for(row):
+        now = datetime.now(UTC)
+        token = jwt.encode({"sub": str(row["id"]), "iat": now,
+                            "exp": now + timedelta(hours=8)}, secret, algorithm="HS256")
+        return {"access_token": token, "token_type": "bearer", "user": public_user(row)}
+
+    @app.get("/api/health")
+    def health():
+        return {"status": "ok"}
+
+    @app.post("/api/auth/login")
+    def login(credentials: Credentials):
+        with connect() as db:
+            row = db.execute("SELECT * FROM users WHERE username=?", (credentials.username,)).fetchone()
+        if not row or not passwords.verify(credentials.password, row["password_hash"]):
+            raise HTTPException(401, "Invalid credentials")
+        return token_for(row)
+
+    @app.get("/api/auth/me")
+    def me(user=Depends(current_user)):
+        return user
+
+    @app.post("/api/auth/invites", status_code=201)
+    def create_invite(user=Depends(admin)):
+        code = secrets.token_urlsafe(24)
+        code_hash = hashlib.sha256(code.encode()).hexdigest()
+        with connect() as db:
+            db.execute("INSERT INTO registration_invites(code_hash,created_by_user_id) VALUES(?,?)",
+                       (code_hash, user["id"]))
+        return {"invite_code": code}
+
+    @app.post("/api/auth/register", status_code=201)
+    def register(registration: Registration):
+        code_hash = hashlib.sha256(registration.invite_code.encode()).hexdigest()
+        allergens = sorted({item.strip().lower() for item in registration.blocked_allergens if item.strip()})
+        if any(len(item) > 80 for item in allergens) or len(allergens) > 30:
+            raise HTTPException(422, "Invalid allergen list")
+        import json
+        with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            invite = db.execute("SELECT used_by_user_id FROM registration_invites WHERE code_hash=?",
+                                (code_hash,)).fetchone()
+            if not invite or invite["used_by_user_id"] is not None:
+                raise HTTPException(400, "Invalid or used invite code")
+            try:
+                user_id = db.execute(
+                    "INSERT INTO users(username,password_hash,role,blocked_allergens_json) VALUES(?,?,'member',?)",
+                    (registration.username, passwords.hash(registration.password), json.dumps(allergens)),
+                ).lastrowid
+            except sqlite3.IntegrityError:
+                raise HTTPException(409, "Username already taken") from None
+            db.execute("UPDATE registration_invites SET used_by_user_id=? WHERE code_hash=?",
+                       (user_id, code_hash))
+            row = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+        return token_for(row)
+
+    return app
+
+
+app = create_app()
