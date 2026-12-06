@@ -33,6 +33,11 @@ export default function Workspace({ api, user }) {
   const [duration, setDuration] = useState('120')
   const [isRuck, setIsRuck] = useState(false)
   const [plan, setPlan] = useState(null)
+  const [weekly, setWeekly] = useState(null)
+  const [dailyTarget, setDailyTarget] = useState('')
+  const [proteinTarget, setProteinTarget] = useState('')
+  const [garminKey, setGarminKey] = useState('')
+  const [garminData, setGarminData] = useState(null)
   const [energy, setEnergy] = useState('5')
   const [battery, setBattery] = useState('')
   const [rhr, setRhr] = useState('')
@@ -247,6 +252,19 @@ export default function Workspace({ api, user }) {
           <p>Water planning range: {plan.water_ml_per_hour_range.join('–')} ml/hour.</p>
           <p>{plan.garmin_alerts_text}</p><p className="text-[#e5a74c]">{plan.note}</p>
         </div>}
+        <h3 className="mt-9 text-lg font-semibold">Weekly planning</h3>
+        <p className="mt-2 text-sm text-[#bcb4a5]">Enter your own starting targets. Heavy training and event days get a planning increase, never a deficit.</p>
+        <label className="mt-4 block text-sm">Daily starting calories<input className="field" type="number" min="1200" max="8000" value={dailyTarget} onChange={e => setDailyTarget(e.target.value)} /></label>
+        <label className="mt-3 block text-sm">Daily starting protein (g)<input className="field" type="number" min="0" max="500" value={proteinTarget} onChange={e => setProteinTarget(e.target.value)} /></label>
+        <button className="btn mt-4" onClick={() => action(async () => {
+          await api('/api/nutrition/targets', { method: 'PUT', body: JSON.stringify({
+            daily_calorie_target: Number(dailyTarget), daily_protein_target: Number(proteinTarget),
+          }) })
+          setWeekly(await api('/api/nutrition/week'))
+        })}>Save and view week</button>
+        {weekly && <div className="mt-5 text-sm text-[#bcb4a5]">
+          {weekly.days.map(d => <p className="mt-2" key={d.date}>{d.date}: {d.classification.replace('_', ' ')} · {d.suggested_calories ?? 'Set a target'} kcal planning example</p>)}
+        </div>}
       </section>
     </div>}
     {section === 'squads' && <div className="grid gap-6 lg:grid-cols-2">
@@ -315,6 +333,18 @@ export default function Workspace({ api, user }) {
             setMessage(`Imported ${result.imported} check-ins.`)
           })
         }} />
+        <h3 className="mt-8 font-semibold">Garmin Personal API preview</h3>
+        <p className="mt-2 text-sm text-[#bcb4a5]">Your own Personal API key is used once to view today's raw data. The app does not save the key or automatically turn the response into a check-in.</p>
+        <label className="mt-4 block text-sm">Personal API key<input className="field" type="password" autoComplete="off" value={garminKey} onChange={e => setGarminKey(e.target.value)} /></label>
+        <button className="btn mt-4" onClick={() => action(async () => {
+          try {
+            const result = await api('/api/wearables/garmin/preview', {
+              method: 'POST', body: JSON.stringify({ api_key: garminKey, date: day() }),
+            })
+            setGarminData(result.data)
+          } finally { setGarminKey('') }
+        })}>Preview my Garmin data</button>
+        {garminData && <pre className="mt-4 max-h-64 overflow-auto rounded-xl bg-[#171715] p-4 text-xs">{JSON.stringify(garminData, null, 2)}</pre>}
       </section>
     </div>}
     {section === 'coach' && <section className="box max-w-2xl">
