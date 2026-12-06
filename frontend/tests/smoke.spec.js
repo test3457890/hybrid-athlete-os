@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test('sign in, log a workout, and reject an unverified meal', async ({ page }) => {
   await page.goto('/')
-  await page.getByLabel('Username').fill('admin')
+  await page.getByLabel('Username', { exact: true }).fill('admin')
   await page.getByLabel('Password', { exact: true }).fill('ci-only-password-12345')
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('heading', { name: 'Welcome, admin.' })).toBeVisible()
