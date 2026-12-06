@@ -33,6 +33,26 @@ npm install
 npm run dev
 ```
 
+### Windows PowerShell
+
+From the repository root in PowerShell:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend/requirements-dev.txt
+$env:ATHLETE_JWT_SECRET = python -c "import secrets; print(secrets.token_hex(32))"
+$env:ATHLETE_ADMIN_PASSWORD = "choose-a-unique-password-at-least-12-characters"
+$env:ATHLETE_ADMIN_ALLERGENS = "your,private,allergen,list"
+# Optional: point to the private baseline file downloaded outside the repository.
+$env:ATHLETE_BASELINES_FILE = "C:\path\to\Hybrid Athlete Private Baselines.json"
+cd backend
+python -m app.seed
+python -m uvicorn app.main:app --reload --host 127.0.0.1
+```
+
+In a second PowerShell window, enter the repository's `frontend` folder and run `npm install` then `npm run dev`. Set the real allergen list before the first seed. If you do not have a private baseline file, omit the `ATHLETE_BASELINES_FILE` line. Do not save passwords, allergens, or private records in the repository.
+
 Set `ATHLETE_ADMIN_ALLERGENS` to the exact blocked ingredients for your admin account before the first seed. This list is immutable after account creation. Optionally set `ATHLETE_BASELINES_FILE` to a private local JSON file containing `{"exercises":[{"name":"Example","category":"upper","equipment_notes":"Private notes"}]}`. Keep that file outside the repository; the seed adds entries without replacing existing ones.
 
 Open the local URL printed by Vite. Sign in as `admin` with the password set above; generate an invite for each friend. The first registration uses the invite once. For a later backend restart, set the **same** `ATHLETE_JWT_SECRET` again if you need existing tokens to remain valid. Keep secrets outside version control; a fresh secret will sign out existing sessions. SQLite data lives in `data/athlete.db` by default. Set `ATHLETE_DB_PATH` to override.
