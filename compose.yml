@@ -1,0 +1,30 @@
+services:
+  backend:
+    build: ./backend
+    environment:
+      ATHLETE_JWT_SECRET: ${ATHLETE_JWT_SECRET:?Set ATHLETE_JWT_SECRET}
+      ATHLETE_ADMIN_PASSWORD: ${ATHLETE_ADMIN_PASSWORD:?Set ATHLETE_ADMIN_PASSWORD}
+      ATHLETE_ADMIN_ALLERGENS: ${ATHLETE_ADMIN_ALLERGENS:?Set ATHLETE_ADMIN_ALLERGENS}
+      ATHLETE_DB_PATH: /data/athlete.db
+      ATHLETE_OLLAMA_URL: http://ollama:11434
+    volumes:
+      - athlete_data:/data
+    ports:
+      - "127.0.0.1:8000:8000"
+  frontend:
+    build: ./frontend
+    environment:
+      VITE_API_PROXY: http://backend:8000
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      - backend
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+volumes:
+  athlete_data:
+  ollama_data:

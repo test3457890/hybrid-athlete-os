@@ -1,0 +1,320 @@
+import { useEffect, useState } from 'react'
+
+const day = () => {
+  const date = new Date()
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0')].join('-')
+}
+
+export default function Workspace({ api, user }) {
+  const [section, setSection] = useState('training')
+  const [exercises, setExercises] = useState([])
+  const [videos, setVideos] = useState([])
+  const [workouts, setWorkouts] = useState([])
+  const [squads, setSquads] = useState([])
+  const [food, setFood] = useState([])
+  const [session, setSession] = useState(null)
+  const [mode, setMode] = useState(user.active_mode)
+  const [selectedExercise, setSelectedExercise] = useState('')
+  const [weight, setWeight] = useState('0')
+  const [reps, setReps] = useState('10')
+  const [seconds, setSeconds] = useState(0)
+  const [summary, setSummary] = useState(null)
+  const [message, setMessage] = useState('')
+  const [squadName, setSquadName] = useState('')
+  const [squadInvite, setSquadInvite] = useState('')
+  const [newInvite, setNewInvite] = useState('')
+  const [ingredients, setIngredients] = useState('')
+  const [meal, setMeal] = useState('')
+  const [calories, setCalories] = useState('')
+  const [eventType, setEventType] = useState('hike')
+  const [duration, setDuration] = useState('120')
+  const [isRuck, setIsRuck] = useState(false)
+  const [plan, setPlan] = useState(null)
+  const [energy, setEnergy] = useState('5')
+  const [battery, setBattery] = useState('')
+  const [rhr, setRhr] = useState('')
+  const [readiness, setReadiness] = useState([])
+  const [alert, setAlert] = useState(null)
+  const [question, setQuestion] = useState('')
+  const [answer, setAnswer] = useState('')
+  const [recording, setRecording] = useState(false)
+  const [scan, setScan] = useState(null)
+  const [generated, setGenerated] = useState(null)
+
+  async function refresh() {
+    try {
+      const [e, v, w, s, f, r] = await Promise.all([
+        api('/api/exercises'), api('/api/training/videos'), api('/api/workouts'),
+        api('/api/squads'), api('/api/nutrition/food'), api('/api/readiness'),
+      ])
+      setExercises(e); setVideos(v); setWorkouts(w); setSquads(s); setFood(f); setReadiness(r)
+      if (!selectedExercise && e.length) setSelectedExercise(String(e[0].id))
+    } catch (error) { setMessage(error.message) }
+  }
+  useEffect(() => { refresh() }, [])
+  useEffect(() => {
+    if (!seconds) return
+    const id = setInterval(() => setSeconds(s => Math.max(0, s - 1)), 1000)
+    return () => clearInterval(id)
+  }, [seconds > 0])
+
+  async function action(work) {
+    setMessage('')
+    try { await work(); await refresh() }
+    catch (error) { setMessage(error.message) }
+  }
+
+  const videoFor = name => videos.find(v => v.exercise.toLowerCase() === name.toLowerCase())
+  async function scanPhoto(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+    if (file.size > 8_000_000) { setMessage('Image must be under 8 MB.'); return }
+    await action(async () => {
+      const image_base64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result).split(',')[1])
+        reader.onerror = reject
+        reader.readAsDataURL(file)
+      })
+      setScan(await api('/api/nutrition/photo-scan', {
+        method: 'POST', body: JSON.stringify({ image_base64 }),
+      }))
+    })
+  }
+  async function recordQuestion() {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      setMessage('Microphone recording is unavailable in this browser.')
+      return
+    }
+    setMessage('')
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const chunks = []
+      const recorder = new MediaRecorder(stream)
+      recorder.ondataavailable = e => chunks.push(e.data)
+      recorder.onstop = async () => {
+        stream.getTracks().forEach(track => track.stop())
+        setRecording(false)
+        try {
+          const audio = new Blob(chunks, { type: recorder.mimeType })
+          const transcript = await api('/api/voice/transcribe', {
+            method: 'POST', headers: { 'Content-Type': audio.type }, body: audio,
+          })
+          setQuestion(transcript.transcript)
+        } catch (error) { setMessage(error.message) }
+      }
+      recorder.start()
+      setRecording(true)
+      setTimeout(() => { if (recorder.state === 'recording') recorder.stop() }, 10000)
+    } catch (error) { setMessage(error.message) }
+  }
+  return <div className="mt-12">
+    <nav aria-label="Workspace sections" className="mb-8 flex flex-wrap gap-2">
+      {['training', 'nutrition', 'squads', 'readiness', 'coach'].map(name =>
+        <button key={name} onClick={() => setSection(name)}
+          className={`rounded-xl px-5 py-3 text-sm font-semibold capitalize ${section === name ? 'bg-[#e5a74c] text-[#201a11]' : 'border border-[#504a3e] text-[#d5cbb9]'}`}>{name}</button>)}
+    </nav>
+    {message && <p role="alert" className="mb-5 rounded-xl bg-[#49302b] p-4 text-[#ffd3bd]">{message}</p>}
+    {section === 'training' && <div className="grid gap-6 lg:grid-cols-2">
+      <section className="box">
+        <h2 className="text-2xl font-semibold">Training mode</h2>
+        <p className="mt-2 text-sm text-[#bcb4a5]">Choose the plan that fits today’s equipment and schedule.</p>
+        <select aria-label="Training mode" className="field" value={mode} onChange={e => setMode(e.target.value)}>
+          <option value="full_week">Full week split</option><option value="crowded_gym">Crowded gym</option>
+          <option value="travel">Travel / no equipment</option><option value="run_circuit">Pre/post run circuit</option>
+        </select>
+        <button className="btn mt-4" onClick={() => action(async () => {
+          await api('/api/training/mode', { method: 'PUT', body: JSON.stringify({ mode }) })
+          setMessage('Training mode saved.')
+        })}>Save mode</button>
+        <h3 className="mt-9 text-lg font-semibold">Start a session</h3>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {['upper', 'lower', 'core', 'cardio'].map(split =>
+            <button key={split} className="rounded-lg border border-[#60523d] px-4 py-3 capitalize hover:bg-[#383123]"
+              onClick={() => action(async () => {
+                const result = await api('/api/workouts', { method: 'POST', body: JSON.stringify({ date: day(), split_type: split }) })
+                setSession(result.id); setSummary(null)
+              })}>{split}</button>)}
+        </div>
+      </section>
+      <section className="box">
+        <h2 className="text-2xl font-semibold">Active workout</h2>
+        {session ? <>
+          <p className="mt-2 text-sm text-[#bcb4a5]">Session #{session}. Completed sessions cannot be changed.</p>
+          <select aria-label="Exercise" className="field" value={selectedExercise} onChange={e => setSelectedExercise(e.target.value)}>
+            {exercises.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+          </select>
+          <div className="mt-3 flex gap-3">
+            <label className="w-1/2 text-sm">Weight<input className="field" type="number" min="0" value={weight} onChange={e => setWeight(e.target.value)} /></label>
+            <label className="w-1/2 text-sm">Reps<input className="field" type="number" min="0" value={reps} onChange={e => setReps(e.target.value)} /></label>
+          </div>
+          <button className="btn mt-4" onClick={() => action(async () => {
+            await api(`/api/workouts/${session}/sets`, { method: 'POST', body: JSON.stringify({
+              exercise_id: Number(selectedExercise), weight: Number(weight), reps: Number(reps),
+            }) })
+            setSeconds(120); setMessage('Set saved. Rest timer started.')
+          })}>Log set</button>
+          <p className="mt-4 text-[#e5a74c]" aria-live="polite">Rest: {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</p>
+          <button className="mt-5 rounded-xl border border-[#e5a74c] px-4 py-3" onClick={() => action(async () => {
+            const result = await api(`/api/workouts/${session}/complete`, { method: 'POST' })
+            setSummary(result); setSession(null); setSeconds(0)
+          })}>Complete workout</button>
+        </> : <p className="mt-4 text-[#bcb4a5]">Start a session to log sets.</p>}
+        {summary && <div className="mt-6 text-sm"><h3 className="font-semibold">Ups and downs</h3>
+          {summary.volume_warning && <p className="text-[#e5a74c]">High volume: more than 12 exercises.</p>}
+          {summary.deltas.map(d => <p key={d.exercise} className="mt-2">{d.exercise}: {d.previous ? `${d.volume_delta >= 0 ? '+' : ''}${d.volume_delta} volume, ${d.rep_delta >= 0 ? '+' : ''}${d.rep_delta} reps` : 'First logged session'}</p>)}
+        </div>}
+      </section>
+      <section className="box lg:col-span-2"><h2 className="text-2xl font-semibold">Exercise library & demonstrations</h2>
+        <p className="mt-2 text-sm text-[#bcb4a5]">External instructional videos are linked to their original publishers. Video access requires internet.</p>
+        <div className="mt-5 grid gap-3 md:grid-cols-2">
+          {exercises.map(e => <div key={e.id} className="rounded-xl border border-[#504a3e] p-4">
+            <p className="font-semibold">{e.name} <span className="text-sm font-normal text-[#bcb4a5]">· {e.category}</span></p>
+            {e.equipment_notes && <p className="mt-1 text-sm text-[#bcb4a5]">{e.equipment_notes}</p>}
+            {videoFor(e.name) && <a className="mt-3 inline-block text-sm text-[#e5a74c] underline" href={videoFor(e.name).url} target="_blank" rel="noopener noreferrer">{videoFor(e.name).title} · {videoFor(e.name).creator} ↗</a>}
+            <button className="mt-3 block text-sm text-[#e5a74c] underline" onClick={() => action(async () => {
+              const output = await api('/api/visuals', { method: 'POST', body: JSON.stringify({
+                kind: 'exercise', prompt: `Illustration of ${e.name} exercise; neutral anatomical guide without labels`,
+              }) })
+              const blob = await api(`/api/visuals/${output.image_id}`, { asBlob: true })
+              if (generated?.url) URL.revokeObjectURL(generated.url)
+              setGenerated({ name: e.name, url: URL.createObjectURL(blob) })
+            })}>Generate illustration locally</button>
+          </div>)}
+          {videos.filter(v => !exercises.some(e => e.name === v.exercise)).map(v =>
+            <a key={v.exercise} className="rounded-xl border border-[#504a3e] p-4 text-[#e5a74c] underline" target="_blank" rel="noopener noreferrer" href={v.url}>{v.exercise}: {v.title} · {v.creator} ↗</a>)}
+        </div>
+        {generated && <div className="mt-6"><p className="mb-2 text-sm text-[#e5a74c]">Generated illustration · {generated.name}. Verify form independently.</p>
+          <img src={generated.url} alt={`Generated illustration for ${generated.name}`} className="max-w-sm rounded-xl" /></div>}
+        <h3 className="mt-8 text-lg font-semibold">Recent sessions</h3>
+        {workouts.slice(0, 5).map(w => <p key={w.id} className="mt-2 text-sm text-[#bcb4a5]">{w.date} · {w.split_type} · {w.completed_at ? 'Complete' : 'In progress'}</p>)}
+      </section>
+    </div>}
+    {section === 'nutrition' && <div className="grid gap-6 lg:grid-cols-2">
+      <section className="box">
+        <h2 className="text-2xl font-semibold">Food log</h2>
+        <p className="mt-2 text-sm text-[#bcb4a5]">Read the full package label and cross-contact warning before logging. Text matching cannot confirm a food is safe.</p>
+        <form className="mt-5 space-y-4" onSubmit={e => { e.preventDefault(); action(async () => {
+          await api('/api/nutrition/food', { method: 'POST', body: JSON.stringify({
+            date: day(), meal_name: meal, ingredients, calories: Number(calories), label_checked: true,
+          }) })
+          setMeal(''); setIngredients(''); setCalories(''); setMessage('Meal saved.')
+        }) }}>
+          <label className="block text-sm">Meal name<input className="field" required value={meal} onChange={e => setMeal(e.target.value)} /></label>
+          <label className="block text-sm">Full ingredients<input className="field" required value={ingredients} onChange={e => setIngredients(e.target.value)} /></label>
+          <label className="block text-sm">Calories from label<input className="field" type="number" min="0" required value={calories} onChange={e => setCalories(e.target.value)} /></label>
+          <label className="block text-sm"><input type="checkbox" required className="mr-2" />I checked the full ingredient label and cross-contact risks</label>
+          <button className="btn">Save meal</button>
+        </form>
+        <h3 className="mt-8 font-semibold">Recent meals</h3>
+        {food.slice(0, 5).map(f => <p className="mt-2 text-sm text-[#bcb4a5]" key={f.id}>{f.date} · {f.meal_name} · {f.calories} kcal</p>)}
+        <h3 className="mt-8 font-semibold">Photo estimate</h3>
+        <p className="mt-2 text-sm text-[#bcb4a5]">Local model required. Photos cannot establish ingredients or allergy safety.</p>
+        <input className="mt-4 block max-w-full text-sm" type="file" accept="image/png,image/jpeg" onChange={scanPhoto} />
+        {scan && <div className="mt-4 rounded-xl bg-[#171715] p-4 text-sm">
+          <p>Model suggests: {scan.items.join(', ') || 'Unknown'}.</p>
+          <p>Estimated calories: {scan.estimated.calories_min ?? '?'}–{scan.estimated.calories_max ?? '?'}.</p>
+          <p className="text-[#e5a74c]">Allergens unverified. Check the full label before logging.</p>
+        </div>}
+      </section>
+      <section className="box">
+        <h2 className="text-2xl font-semibold">Event fueling planner</h2>
+        <p className="mt-2 text-sm text-[#bcb4a5]">Starting ranges only. Adapt fluids and food to weather, tolerance, and your own needs.</p>
+        <label className="mt-5 block text-sm">Event<input className="field" value={eventType} onChange={e => setEventType(e.target.value)} /></label>
+        <label className="mt-4 block text-sm">Duration (minutes)<input className="field" type="number" min="10" max="1440" value={duration} onChange={e => setDuration(e.target.value)} /></label>
+        <label className="mt-4 block text-sm"><input type="checkbox" className="mr-2" checked={isRuck} onChange={e => setIsRuck(e.target.checked)} />Ruck event</label>
+        <button className="btn mt-5" onClick={() => action(async () => {
+          const result = await api('/api/nutrition/fueling', { method: 'POST', body: JSON.stringify({
+            event_date: day(), event_type: eventType, duration_mins: Number(duration), is_ruck: isRuck,
+          }) }); setPlan(result.timeline)
+        })}>Create plan</button>
+        {plan && <div className="mt-6 space-y-3 rounded-xl bg-[#171715] p-5 text-sm">
+          <p>Before: {plan.t_minus}</p><p>Start: {plan.start}</p>
+          <p>During: {plan.intra_event}</p><p>Recovery: {plan.recovery}</p>
+          <p>Water planning range: {plan.water_ml_per_hour_range.join('–')} ml/hour.</p>
+          <p>{plan.garmin_alerts_text}</p><p className="text-[#e5a74c]">{plan.note}</p>
+        </div>}
+      </section>
+    </div>}
+    {section === 'squads' && <div className="grid gap-6 lg:grid-cols-2">
+      <section className="box">
+        <h2 className="text-2xl font-semibold">Training squads</h2>
+        <p className="mt-2 text-sm text-[#bcb4a5]">Only completed workouts you explicitly opt in to share appear in a squad feed.</p>
+        <label className="mt-5 block text-sm">New squad name<input className="field" value={squadName} onChange={e => setSquadName(e.target.value)} /></label>
+        <button className="btn mt-4" onClick={() => action(async () => {
+          const result = await api('/api/squads', { method: 'POST', body: JSON.stringify({ name: squadName }) })
+          setNewInvite(result.invite_code); setSquadName('')
+        })}>Create squad</button>
+        {newInvite && <p className="mt-4 break-all rounded-xl bg-[#171715] p-4 text-sm">Share privately: {newInvite}</p>}
+        <label className="mt-8 block text-sm">Join with squad code<input className="field" value={squadInvite} onChange={e => setSquadInvite(e.target.value)} /></label>
+        <button className="mt-4 rounded-xl border border-[#e5a74c] px-4 py-3" onClick={() => action(async () => {
+          await api('/api/squads/join', { method: 'POST', body: JSON.stringify({ invite_code: squadInvite }) })
+          setSquadInvite('')
+        })}>Join squad</button>
+      </section>
+      <section className="box"><h2 className="text-2xl font-semibold">Your squads</h2>
+        {squads.map(s => <div key={s.id} className="mt-5 rounded-xl border border-[#504a3e] p-4">
+          <p className="font-semibold">{s.name}</p>
+          <label className="mt-3 block text-sm"><input type="checkbox" className="mr-2" checked={!!s.share_workouts_bool}
+            onChange={e => action(() => api(`/api/squads/${s.id}/sharing`, {
+              method: 'PUT', body: JSON.stringify({ share_workouts: e.target.checked, share_streaks: !!s.share_streaks_bool }),
+            }))} />Share completed workouts</label>
+        </div>)}
+      </section>
+    </div>}
+    {section === 'readiness' && <div className="grid gap-6 lg:grid-cols-2">
+      <section className="box">
+        <h2 className="text-2xl font-semibold">Daily check-in</h2>
+        <p className="mt-2 text-sm text-[#bcb4a5]">Manual values are private to your account. Alerts are planning cues, not a diagnosis.</p>
+        <label className="mt-5 block text-sm">Energy (1–10)<input className="field" type="number" min="1" max="10" value={energy} onChange={e => setEnergy(e.target.value)} /></label>
+        <label className="mt-4 block text-sm">Body Battery (optional)<input className="field" type="number" min="0" max="100" value={battery} onChange={e => setBattery(e.target.value)} /></label>
+        <label className="mt-4 block text-sm">Resting heart rate (optional)<input className="field" type="number" min="30" max="220" value={rhr} onChange={e => setRhr(e.target.value)} /></label>
+        <button className="btn mt-5" onClick={() => action(async () => {
+          const result = await api('/api/readiness', { method: 'POST', body: JSON.stringify({
+            date: day(), energy_1_to_10: Number(energy),
+            body_battery: battery === '' ? null : Number(battery),
+            rhr_7d: rhr === '' ? null : Number(rhr),
+          }) }); setAlert(result)
+        })}>Save check-in</button>
+        {alert && <p className="mt-5 text-sm text-[#e5a74c]">{alert.alert_reasons.length ?
+          'Recovery cue: consider lighter activity and sufficient food and fluids.' : 'Check-in saved.'}</p>}
+      </section>
+      <section className="box">
+        <h2 className="text-2xl font-semibold">Recent check-ins</h2>
+        {readiness.slice(0, 7).map(r => <p className="mt-3 text-sm text-[#bcb4a5]" key={r.id}>{r.date} · Energy {r.energy_1_to_10}/10 · {r.alert_status}</p>)}
+        <h3 className="mt-9 font-semibold">Export your data</h3>
+        <p className="mt-2 text-sm text-[#bcb4a5]">Exports contain private health records. Save them somewhere you trust.</p>
+        <button className="btn mt-4" onClick={() => action(async () => {
+          const data = await api('/api/export/backup')
+          const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+          const url = URL.createObjectURL(blob)
+          const link = document.createElement('a'); link.href = url; link.download = 'athlete-backup.json'
+          link.click(); URL.revokeObjectURL(url)
+        })}>Download JSON backup</button>
+      </section>
+    </div>}
+    {section === 'coach' && <section className="box max-w-2xl">
+      <h2 className="text-2xl font-semibold">Local coach</h2>
+      <p className="mt-2 text-sm text-[#bcb4a5]">Requires a local Ollama server and installed model. Responses are generated advice; check important claims independently.</p>
+      <form className="mt-6 space-y-4" onSubmit={e => { e.preventDefault(); action(async () => {
+        const result = await api('/api/coach/chat', { method: 'POST', body: JSON.stringify({ message: question }) })
+        setAnswer(result.answer)
+      }) }}>
+        <label className="block text-sm">Ask about your training<textarea className="field min-h-28" value={question} onChange={e => setQuestion(e.target.value)} required /></label>
+        <button className="btn">Ask local coach</button>
+      </form>
+      <button className="mt-4 rounded-xl border border-[#e5a74c] px-4 py-3 text-sm" onClick={recordQuestion}
+        disabled={recording}>{recording ? 'Recording for up to 10 seconds…' : 'Dictate question with local model'}</button>
+      {answer && <div className="mt-7 whitespace-pre-wrap rounded-xl bg-[#171715] p-5 text-sm leading-7"><p className="mb-2 text-xs font-semibold uppercase text-[#e5a74c]">Generated response</p>{answer}</div>}
+      {answer && <button className="mt-4 rounded-xl border border-[#e5a74c] px-4 py-3 text-sm"
+        onClick={() => action(async () => {
+          const audio = await api('/api/voice/speak', { method: 'POST', body: JSON.stringify({ text: answer.slice(0, 500) }), asBlob: true })
+          const url = URL.createObjectURL(audio)
+          const player = new Audio(url)
+          player.onended = () => URL.revokeObjectURL(url)
+          await player.play()
+        })}>Speak answer locally</button>}
+    </section>}
+  </div>
+}
