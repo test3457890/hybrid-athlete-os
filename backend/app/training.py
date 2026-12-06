@@ -172,6 +172,9 @@ def mount(app, current_user):
             warning = count > 12
             db.execute("UPDATE workout_sessions SET volume_warning_triggered=? WHERE id=?",
                        (int(warning), session_id))
+            db.execute("INSERT OR IGNORE INTO memory_entries(user_id,source_type,source_id,text) VALUES(?,?,?,?)",
+                       (user["id"], "workout", session_id,
+                        f"Workout {session['date']}, {session['split_type']}, {count} exercises"))
             return {"id": session_id, "exercise_count": count, "volume_warning": warning,
                     "deltas": diff_sessions(db, session)}
 

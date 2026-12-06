@@ -88,6 +88,8 @@ def mount(app, current_user):
                 (user["id"], item.date.isoformat(), item.meal_name, item.calories,
                  item.fluid_ml, item.protein_g, item.carbs_g, item.fat_g),
             ).lastrowid
+            db.execute("INSERT OR IGNORE INTO memory_entries(user_id,source_type,source_id,text) VALUES(?,?,?,?)",
+                       (user["id"], "food", food_id, f"Meal {item.date}: {item.meal_name}, {item.calories} kcal"))
         return {"id": food_id}
 
     @app.get("/api/nutrition/food")

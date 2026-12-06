@@ -31,14 +31,21 @@ export default function Workspace({ api, user }) {
   const [duration, setDuration] = useState('120')
   const [isRuck, setIsRuck] = useState(false)
   const [plan, setPlan] = useState(null)
+  const [energy, setEnergy] = useState('5')
+  const [battery, setBattery] = useState('')
+  const [rhr, setRhr] = useState('')
+  const [readiness, setReadiness] = useState([])
+  const [alert, setAlert] = useState(null)
+  const [question, setQuestion] = useState('')
+  const [answer, setAnswer] = useState('')
 
   async function refresh() {
     try {
-      const [e, v, w, s, f] = await Promise.all([
+      const [e, v, w, s, f, r] = await Promise.all([
         api('/api/exercises'), api('/api/training/videos'), api('/api/workouts'),
-        api('/api/squads'), api('/api/nutrition/food'),
+        api('/api/squads'), api('/api/nutrition/food'), api('/api/readiness'),
       ])
-      setExercises(e); setVideos(v); setWorkouts(w); setSquads(s); setFood(f)
+      setExercises(e); setVideos(v); setWorkouts(w); setSquads(s); setFood(f); setReadiness(r)
       if (!selectedExercise && e.length) setSelectedExercise(String(e[0].id))
     } catch (error) { setMessage(error.message) }
   }
@@ -58,7 +65,7 @@ export default function Workspace({ api, user }) {
   const videoFor = name => videos.find(v => v.exercise.toLowerCase() === name.toLowerCase())
   return <div className="mt-12">
     <nav aria-label="Workspace sections" className="mb-8 flex flex-wrap gap-2">
-      {['training', 'nutrition', 'squads'].map(name =>
+      {['training', 'nutrition', 'squads', 'readiness', 'coach'].map(name =>
         <button key={name} onClick={() => setSection(name)}
           className={`rounded-xl px-5 py-3 text-sm font-semibold capitalize ${section === name ? 'bg-[#e5a74c] text-[#201a11]' : 'border border-[#504a3e] text-[#d5cbb9]'}`}>{name}</button>)}
     </nav>
@@ -192,5 +199,48 @@ export default function Workspace({ api, user }) {
         </div>)}
       </section>
     </div>}
+    {section === 'readiness' && <div className="grid gap-6 lg:grid-cols-2">
+      <section className="box">
+        <h2 className="text-2xl font-semibold">Daily check-in</h2>
+        <p className="mt-2 text-sm text-[#bcb4a5]">Manual values are private to your account. Alerts are planning cues, not a diagnosis.</p>
+        <label className="mt-5 block text-sm">Energy (1–10)<input className="field" type="number" min="1" max="10" value={energy} onChange={e => setEnergy(e.target.value)} /></label>
+        <label className="mt-4 block text-sm">Body Battery (optional)<input className="field" type="number" min="0" max="100" value={battery} onChange={e => setBattery(e.target.value)} /></label>
+        <label className="mt-4 block text-sm">Resting heart rate (optional)<input className="field" type="number" min="30" max="220" value={rhr} onChange={e => setRhr(e.target.value)} /></label>
+        <button className="btn mt-5" onClick={() => action(async () => {
+          const result = await api('/api/readiness', { method: 'POST', body: JSON.stringify({
+            date: day(), energy_1_to_10: Number(energy),
+            body_battery: battery === '' ? null : Number(battery),
+            rhr_7d: rhr === '' ? null : Number(rhr),
+          }) }); setAlert(result)
+        })}>Save check-in</button>
+        {alert && <p className="mt-5 text-sm text-[#e5a74c]">{alert.alert_reasons.length ?
+          'Recovery cue: consider lighter activity and sufficient food and fluids.' : 'Check-in saved.'}</p>}
+      </section>
+      <section className="box">
+        <h2 className="text-2xl font-semibold">Recent check-ins</h2>
+        {readiness.slice(0, 7).map(r => <p className="mt-3 text-sm text-[#bcb4a5]" key={r.id}>{r.date} · Energy {r.energy_1_to_10}/10 · {r.alert_status}</p>)}
+        <h3 className="mt-9 font-semibold">Export your data</h3>
+        <p className="mt-2 text-sm text-[#bcb4a5]">Exports contain private health records. Save them somewhere you trust.</p>
+        <button className="btn mt-4" onClick={() => action(async () => {
+          const data = await api('/api/export/backup')
+          const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+          const url = URL.createObjectURL(blob)
+          const link = document.createElement('a'); link.href = url; link.download = 'athlete-backup.json'
+          link.click(); URL.revokeObjectURL(url)
+        })}>Download JSON backup</button>
+      </section>
+    </div>}
+    {section === 'coach' && <section className="box max-w-2xl">
+      <h2 className="text-2xl font-semibold">Local coach</h2>
+      <p className="mt-2 text-sm text-[#bcb4a5]">Requires a local Ollama server and installed model. Responses are generated advice; check important claims independently.</p>
+      <form className="mt-6 space-y-4" onSubmit={e => { e.preventDefault(); action(async () => {
+        const result = await api('/api/coach/chat', { method: 'POST', body: JSON.stringify({ message: question }) })
+        setAnswer(result.answer)
+      }) }}>
+        <label className="block text-sm">Ask about your training<textarea className="field min-h-28" value={question} onChange={e => setQuestion(e.target.value)} required /></label>
+        <button className="btn">Ask local coach</button>
+      </form>
+      {answer && <div className="mt-7 whitespace-pre-wrap rounded-xl bg-[#171715] p-5 text-sm leading-7"><p className="mb-2 text-xs font-semibold uppercase text-[#e5a74c]">Generated response</p>{answer}</div>}
+    </section>}
   </div>
 }

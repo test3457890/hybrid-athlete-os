@@ -114,9 +114,11 @@ def create_app():
             row = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
         return token_for(row)
 
-    from . import nutrition, training
+    from . import coach, nutrition, readiness, training
     training.mount(app, current_user)
     nutrition.mount(app, current_user)
+    readiness.mount(app, current_user)
+    coach.mount(app, current_user)
     return app
 
 

@@ -1,6 +1,8 @@
 # Hybrid Athlete OS
 
-Phase 1 foundation for a local training app. The FastAPI backend has SQLite accounts, admin/member roles, single-use registration invites, and seeded exercise and budget staple references. The React UI supports sign in and invite registration. Workout logging, nutrition tracking, AI coaching, PWA offline support, and wearable connections are **not implemented yet**.
+Local training app in active development. The FastAPI backend has SQLite accounts, admin/member roles, single-use invites, workouts with set history and volume comparisons, opt-in squad feeds, food logs with ingredient screening, event fueling plans, manual readiness check-ins, exports, and optional Ollama chat. The React UI exposes these workflows.
+
+**Current limits:** The PWA caches the interface, but authenticated actions require a reachable local server. Wearable API syncing, meal photo recognition, automatic nutrition estimates, image generation, voice synthesis/transcription, native mobile health plugins, and offline writes are not yet implemented. The food ingredient screen is a conservative text check, not a guarantee of safety.
 
 ## Requirements
 
@@ -43,4 +45,23 @@ python -m pytest -q
 curl http://127.0.0.1:8000/api/health
 ```
 
-The seed command is safe to rerun: it preserves the existing admin password and any edited entries. It never creates a default password. Member allergen entries are stored separately. Do not enter real health data yet; those workflows are planned for later phases.
+The seed command is safe to rerun: it preserves the existing admin password and any edited entries. It never creates a default password. Member allergen entries are stored separately. Keep the local server and backups secured because they contain health data.
+
+## Optional local coach
+
+Run [Ollama](https://docs.ollama.com/) locally and install a model matching `ATHLETE_OLLAMA_MODEL` (defaults to `gemma4:12b`). Install `backend/requirements-ai.txt` for local Chroma vector retrieval and pull `nomic-embed-text` for embeddings. Without Chroma, the coach uses the latest five account-specific records. The model is required for chat; requests return a clear error when it is unavailable. The coach never sends data to a cloud fallback.
+
+## Docker
+
+Set `ATHLETE_JWT_SECRET`, `ATHLETE_ADMIN_PASSWORD`, and `ATHLETE_ADMIN_ALLERGENS` in your shell (as in the local setup above), then run:
+
+```bash
+docker compose up --build -d
+docker compose exec backend python -m app.seed
+```
+
+Open `http://127.0.0.1:5173`. Docker data is stored in named volumes. The Ollama image starts a local service but you must pull the desired models yourself. For mobile experiments, run `npm run build` inside `frontend`, then use Capacitor's `npx cap add android` or `npx cap add ios` on a computer with the corresponding SDK. Native platforms and health plugins have not yet been generated.
+
+## Exercise videos
+
+The exercise library includes external links for squat, deadlift, and bench press demonstrations from Starting Strength. Videos require internet; the links do not run through the local coach. Training advice and generated exercise diagrams should be checked with a qualified trainer when technique is uncertain.

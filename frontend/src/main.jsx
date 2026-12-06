@@ -20,8 +20,8 @@ async function request(path, options = {}, token) {
 const panels = [
   { icon: '▤', title: 'Training', description: 'Modes, workouts, and progress', phase: 'Available now' },
   { icon: '◉', title: 'Nutrition', description: 'Allergy checked meals and fueling', phase: 'Available now' },
-  { icon: '✧', title: 'Coach', description: 'Local AI, voice, and visuals', phase: 'Planned: Phase 4' },
-  { icon: '⌁', title: 'Readiness', description: 'Check-ins and wearable data', phase: 'Planned: Phase 5' },
+  { icon: '✧', title: 'Coach', description: 'Local Ollama chat with training history', phase: 'Local model required' },
+  { icon: '⌁', title: 'Readiness', description: 'Private manual check-ins and export', phase: 'Available now' },
 ]
 
 function App() {

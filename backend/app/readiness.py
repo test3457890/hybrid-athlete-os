@@ -1,0 +1,94 @@
+import csv
+import io
+import json
+from datetime import date
+
+from fastapi import Depends, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from .database import connect
+
+
+class CheckIn(BaseModel):
+    date: date
+    rhr_7d: float | None = Field(default=None, ge=30, le=220)
+    body_battery: int | None = Field(default=None, ge=0, le=100)
+    sleep_score: int | None = Field(default=None, ge=0, le=100)
+    energy_1_to_10: int = Field(ge=1, le=10)
+    activity_tags: list[str] = Field(default_factory=list, max_length=10)
+
+
+def recovery_alert(body_battery, rhr, baseline):
+    reasons = []
+    if body_battery is not None and body_battery < 40:
+        reasons.append("low_body_battery")
+    if rhr is not None and baseline is not None and rhr >= baseline + 5:
+        reasons.append("elevated_resting_heart_rate")
+    return reasons
+
+
+def mount(app, current_user):
+    @app.post("/api/readiness", status_code=201)
+    def add_checkin(item: CheckIn, user=Depends(current_user)):
+        with connect() as db:
+            prior = db.execute("""SELECT rhr_7d FROM readiness_logs WHERE user_id=? AND date>=date(?,'-14 days')
+                                   AND date<? AND rhr_7d IS NOT NULL ORDER BY date DESC LIMIT 14""",
+                               (user["id"], item.date.isoformat(), item.date.isoformat())).fetchall()
+            baseline = sum(row[0] for row in prior) / len(prior) if len(prior) >= 7 else None
+            reasons = recovery_alert(item.body_battery, item.rhr_7d, baseline)
+            checkin_id = db.execute("""INSERT INTO readiness_logs
+                (user_id,date,source_provider,rhr_7d,body_battery,sleep_score,energy_1_to_10,activity_tags_json,alert_status)
+                VALUES(?,?,'manual',?,?,?,?,?,?)""",
+                (user["id"], item.date.isoformat(), item.rhr_7d, item.body_battery,
+                 item.sleep_score, item.energy_1_to_10, json.dumps(item.activity_tags),
+                 "recovery" if reasons else "normal")).lastrowid
+            db.execute("INSERT OR IGNORE INTO memory_entries(user_id,source_type,source_id,text) VALUES(?,?,?,?)",
+                       (user["id"], "readiness", checkin_id, f"Readiness {item.date}: energy {item.energy_1_to_10}"))
+        return {"id": checkin_id, "alert_reasons": reasons, "rhr_baseline_14d": baseline}
+
+    @app.get("/api/readiness")
+    def checkins(user=Depends(current_user)):
+        with connect() as db:
+            rows = db.execute("SELECT * FROM readiness_logs WHERE user_id=? ORDER BY date DESC,id DESC LIMIT 100",
+                              (user["id"],)).fetchall()
+        return [dict(row) for row in rows]
+
+    @app.get("/api/export/backup")
+    def backup(user=Depends(current_user)):
+        # Keep ownership filters explicit; do not export tokens, password hashes or other users' records.
+        with connect() as db:
+            tables = ("users", "exercises", "workout_sessions", "meal_presets", "food_logs",
+                      "readiness_logs", "event_fueling_plans", "photo_food_scans", "coaching_messages")
+            data = {}
+            for table in tables:
+                rows = db.execute(f"SELECT * FROM {table} WHERE {'id' if table == 'users' else 'user_id'}=?",
+                                  (user["id"],)).fetchall()
+                data[table] = [dict(row) for row in rows]
+            for row in data["users"]:
+                row.pop("password_hash", None)
+            ids = [row["id"] for row in data["workout_sessions"]]
+            data["workout_sets"] = []
+            for session_id in ids:
+                data["workout_sets"].extend(
+                    dict(row) for row in db.execute("SELECT * FROM workout_sets WHERE session_id=?", (session_id,))
+                )
+        return {"format": "hybrid-athlete-os-v1", "data": data}
+
+    @app.get("/api/export/workouts.csv")
+    def workout_csv(user=Depends(current_user)):
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(("date", "split_type", "exercise", "set_number", "weight", "reps", "rpe"))
+        with connect() as db:
+            rows = db.execute(
+                """SELECT w.date,w.split_type,e.name,s.set_number,s.weight,s.reps,s.rpe
+                   FROM workout_sets s JOIN workout_sessions w ON w.id=s.session_id
+                   JOIN exercises e ON e.id=s.exercise_id
+                   WHERE w.user_id=? ORDER BY w.date,w.id,s.id""", (user["id"],)
+            )
+            for row in rows:
+                writer.writerow(tuple(row))
+        output.seek(0)
+        return StreamingResponse(iter([output.getvalue()]), media_type="text/csv",
+                                 headers={"Content-Disposition": "attachment; filename=workouts.csv"})

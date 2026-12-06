@@ -80,6 +80,17 @@ CREATE TABLE IF NOT EXISTS wearable_connections (
  provider TEXT NOT NULL, status TEXT NOT NULL, last_synced_at TEXT,
  token_metadata_encrypted BLOB, UNIQUE(user_id,provider)
 );
+CREATE TABLE IF NOT EXISTS coaching_messages (
+ id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+ role TEXT NOT NULL CHECK(role IN ('user','assistant')),
+ content TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS memory_entries (
+ id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+ source_type TEXT NOT NULL, source_id INTEGER NOT NULL, text TEXT NOT NULL,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(user_id,source_type,source_id)
+);
 """
 
 
