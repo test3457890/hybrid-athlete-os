@@ -40,6 +40,12 @@ def test_personal_restore_remaps_ids_and_rejects_repeat_or_unsafe_food(tmp_path,
 
     monkeypatch.setenv("ATHLETE_DB_PATH", str(tmp_path / "third.sqlite"))
     seed.seed()
+    broken = dict(backup)
+    broken["data"] = dict(backup["data"])
+    broken["data"]["workout_sets"] = [{**backup["data"]["workout_sets"][0], "exercise_id": 999999}]
+    result = clean.post("/api/import/personal-backup", headers=headers, json=broken)
+    assert result.status_code == 422
+    assert clean.get("/api/workouts", headers=headers).json() == []
     unsafe = dict(backup)
     unsafe["data"] = dict(backup["data"])
     unsafe["data"]["food_logs"] = [{"id": 500, "date": "2026-12-06", "meal_name": "Snack",
