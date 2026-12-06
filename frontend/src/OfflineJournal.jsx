@@ -77,6 +77,15 @@ export default function OfflineJournal({ user, api }) {
   const [username, setUsername] = useState(user?.username || '')
   const [passphrase, setPassphrase] = useState('')
   const [energy, setEnergy] = useState('5')
+  const [entryType, setEntryType] = useState('checkin')
+  const [exercise, setExercise] = useState('')
+  const [split, setSplit] = useState('upper')
+  const [weight, setWeight] = useState('0')
+  const [reps, setReps] = useState('10')
+  const [meal, setMeal] = useState('')
+  const [ingredients, setIngredients] = useState('')
+  const [calories, setCalories] = useState('')
+  const [labelChecked, setLabelChecked] = useState(false)
   const [message, setMessage] = useState('')
   const [allowStorage, setAllowStorage] = useState(false)
   const localDate = () => {
@@ -92,10 +101,18 @@ export default function OfflineJournal({ user, api }) {
     try {
       const safeName = user?.username || username.trim()
       if (!safeName || passphrase.length < 12) throw new Error('Enter your username and a passphrase of at least 12 characters.')
-      const payload = await encrypt({ date: localDate(), energy_1_to_10: Number(energy),
-        client_entry_id: crypto.randomUUID() }, passphrase)
+      if (entryType === 'food' && !labelChecked) throw new Error('Check the ingredient label before queuing food.')
+      const id = crypto.randomUUID()
+      const data = entryType === 'checkin'
+        ? { date: localDate(), energy_1_to_10: Number(energy), client_entry_id: id }
+        : entryType === 'workout'
+          ? { date: localDate(), split_type: split, exercise_name: exercise, category: split,
+              weight: Number(weight), reps: Number(reps), client_entry_id: id }
+          : { date: localDate(), meal_name: meal, ingredients, calories: Number(calories),
+              label_checked: true, client_entry_id: id }
+      const payload = await encrypt({ kind: entryType, data }, passphrase)
       await add({ username: safeName.toLowerCase(), ...payload })
-      setMessage('Encrypted check-in saved on this device. Sign in and sync when back online.')
+      setMessage('Encrypted entry saved on this device. Sign in and sync when back online.')
     } catch (error) { setMessage(error.message) }
   }
 
@@ -107,25 +124,56 @@ export default function OfflineJournal({ user, api }) {
       for (const record of await records()) {
         if (record.username !== user.username.toLowerCase()) continue
         const entry = await decrypt(record, passphrase)
-        await api('/api/readiness', { method: 'POST', body: JSON.stringify(entry) })
+        const path = entry.kind === 'workout' ? '/api/workouts/offline'
+          : entry.kind === 'food' ? '/api/nutrition/food' : '/api/readiness'
+        await api(path, { method: 'POST', body: JSON.stringify(entry.data || entry) })
         await remove(record.id)
         count++
       }
-      setMessage(`Synced ${count} check-in(s). Refresh readiness to see them.`)
+      setMessage(`Synced ${count} entry/entries. Refresh the workspace to see them.`)
     } catch { setMessage(`Synced ${count}. Unlock failed or connection lost; remaining entries were kept.`) }
   }
 
-  return <section className="box mt-8 max-w-xl" aria-label="Offline check-in">
-    <h2 className="text-xl font-semibold">Encrypted offline check-in</h2>
-    <p className="mt-2 text-sm text-[#bcb4a5]">Opt in to save an energy check-in on this device. Keep your passphrase: it cannot be recovered, and clearing browser data deletes the queue. No account token is stored here.</p>
+  async function discard() {
+    setMessage('')
+    const safeName = (user?.username || username.trim()).toLowerCase()
+    if (!safeName || !passphrase) { setMessage('Enter the account name and offline passphrase first.'); return }
+    try {
+      const mine = (await records()).filter(record => record.username === safeName)
+      for (const record of mine) await decrypt(record, passphrase)
+      if (!window.confirm(`Delete ${mine.length} unsynced encrypted entries for ${safeName} from this device?`)) return
+      for (const record of mine) await remove(record.id)
+      setMessage(`Deleted ${mine.length} queued entries from this device.`)
+    } catch { setMessage('The passphrase could not unlock all entries. Nothing was deleted.') }
+  }
+
+  return <section className="box mt-8 max-w-xl" aria-label="Offline entries">
+    <h2 className="text-xl font-semibold">Encrypted offline entries</h2>
+    <p className="mt-2 text-sm text-[#bcb4a5]">Opt in to save a check-in, one workout set, or a labeled meal on this device. Keep your passphrase: it cannot be recovered, and clearing browser data deletes the queue. No account token is stored here.</p>
     <form onSubmit={save} className="mt-5 space-y-4">
       {!user && <label className="block text-sm">Account username<input className="field" value={username} onChange={e => setUsername(e.target.value)} required /></label>}
       <label className="block text-sm">Private offline passphrase<input className="field" type="password" minLength="12" value={passphrase} onChange={e => setPassphrase(e.target.value)} autoComplete="off" required /></label>
-      <label className="block text-sm">Energy (1–10)<input className="field" type="number" min="1" max="10" value={energy} onChange={e => setEnergy(e.target.value)} required /></label>
+      <label className="block text-sm">Entry type<select className="field" value={entryType} onChange={e => setEntryType(e.target.value)}>
+        <option value="checkin">Energy check-in</option><option value="workout">Workout set</option><option value="food">Meal</option>
+      </select></label>
+      {entryType === 'checkin' && <label className="block text-sm">Energy (1–10)<input className="field" type="number" min="1" max="10" value={energy} onChange={e => setEnergy(e.target.value)} required /></label>}
+      {entryType === 'workout' && <>
+        <label className="block text-sm">Workout category<select className="field" value={split} onChange={e => setSplit(e.target.value)}><option value="upper">Upper</option><option value="lower">Lower</option><option value="core">Core</option><option value="cardio">Cardio</option></select></label>
+        <label className="block text-sm">Exercise name<input className="field" required value={exercise} onChange={e => setExercise(e.target.value)} /></label>
+        <label className="block text-sm">Weight<input className="field" type="number" min="0" required value={weight} onChange={e => setWeight(e.target.value)} /></label>
+        <label className="block text-sm">Reps<input className="field" type="number" min="0" required value={reps} onChange={e => setReps(e.target.value)} /></label>
+      </>}
+      {entryType === 'food' && <>
+        <label className="block text-sm">Meal name<input className="field" required value={meal} onChange={e => setMeal(e.target.value)} /></label>
+        <label className="block text-sm">Full ingredients<input className="field" required value={ingredients} onChange={e => setIngredients(e.target.value)} /></label>
+        <label className="block text-sm">Calories from label<input className="field" type="number" min="0" required value={calories} onChange={e => setCalories(e.target.value)} /></label>
+        <label className="block text-sm"><input type="checkbox" className="mr-2" checked={labelChecked} onChange={e => setLabelChecked(e.target.checked)} />I checked the full ingredient label and cross-contact risks</label>
+      </>}
       <label className="block text-sm"><input type="checkbox" className="mr-2" checked={allowStorage} onChange={e => setAllowStorage(e.target.checked)} />Store this entry encrypted on this device</label>
       <button className="btn">Save encrypted entry</button>
     </form>
-    {user && <button className="mt-4 rounded-xl border border-[#e5a74c] px-4 py-3 text-sm" onClick={sync}>Unlock and sync queued check-ins</button>}
+    {user && <button className="mt-4 rounded-xl border border-[#e5a74c] px-4 py-3 text-sm" onClick={sync}>Unlock and sync queued entries</button>}
+    <button className="ml-3 mt-4 rounded-xl border border-[#8f5248] px-4 py-3 text-sm" onClick={discard}>Discard unsynced entries</button>
     {message && <p className="mt-4 text-sm text-[#e5a74c]" role="status">{message}</p>}
   </section>
 }

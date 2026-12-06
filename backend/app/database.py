@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS workout_sessions (
  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
  squad_id INTEGER REFERENCES squads(id), date TEXT NOT NULL, mode TEXT NOT NULL,
  split_type TEXT, notes TEXT, volume_warning_triggered INTEGER NOT NULL DEFAULT 0,
- completed_at TEXT
+ completed_at TEXT, client_entry_id TEXT
 );
 CREATE TABLE IF NOT EXISTS workout_sets (
  id INTEGER PRIMARY KEY, session_id INTEGER NOT NULL REFERENCES workout_sessions(id),
@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS meal_presets (
 CREATE TABLE IF NOT EXISTS food_logs (
  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), date TEXT NOT NULL,
  meal_name TEXT NOT NULL, calories INTEGER, fluid_ml REAL,
- protein_g REAL, fat_g REAL, carbs_g REAL, ingredients_text TEXT, label_checked INTEGER NOT NULL DEFAULT 0
+ protein_g REAL, fat_g REAL, carbs_g REAL, ingredients_text TEXT, label_checked INTEGER NOT NULL DEFAULT 0,
+ client_entry_id TEXT
 );
 CREATE TABLE IF NOT EXISTS readiness_logs (
  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), date TEXT NOT NULL,
@@ -127,11 +128,15 @@ def initialize():
         for table, column, definition in [
             ("exercises", "video_url", "TEXT"),
             ("workout_sessions", "completed_at", "TEXT"),
+            ("workout_sessions", "client_entry_id", "TEXT"),
             ("readiness_logs", "client_entry_id", "TEXT"),
             ("food_logs", "ingredients_text", "TEXT"),
             ("food_logs", "label_checked", "INTEGER NOT NULL DEFAULT 0"),
+            ("food_logs", "client_entry_id", "TEXT"),
         ]:
             existing = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
             if column not in existing:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS readiness_client_id ON readiness_logs(user_id,client_entry_id)")
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS workout_client_id ON workout_sessions(user_id,client_entry_id)")
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS food_client_id ON food_logs(user_id,client_entry_id)")

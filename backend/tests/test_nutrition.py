@@ -25,6 +25,11 @@ def test_allergen_isolation_and_fueling(tmp_path, monkeypatch):
             "label_checked": True, "calories": 300}
     assert c.post("/api/nutrition/food", headers=ah, json=food).status_code == 422
     assert c.post("/api/nutrition/food", headers=mh, json=food).status_code == 201
+    offline_food = {**food, "client_entry_id": "offline-food-0001"}
+    first = c.post("/api/nutrition/food", headers=mh, json=offline_food)
+    replay = c.post("/api/nutrition/food", headers=mh, json=offline_food)
+    assert first.json()["id"] == replay.json()["id"]
+    assert replay.json()["duplicate"] is True
     assert c.get("/api/nutrition/food", headers=mh).json()[0]["ingredients_text"] == "tofu and rice"
     assert c.get("/api/nutrition/food", headers=ah).json() == []
     assert c.post("/api/nutrition/food", headers=mh,

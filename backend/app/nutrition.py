@@ -39,6 +39,8 @@ class FoodEntry(BaseModel):
     protein_g: float = Field(default=0, ge=0, le=1000)
     carbs_g: float = Field(default=0, ge=0, le=1000)
     fat_g: float = Field(default=0, ge=0, le=1000)
+    client_entry_id: str | None = Field(default=None, min_length=16, max_length=80,
+                                        pattern=r"^[a-zA-Z0-9-]+$")
 
 
 class FuelingRequest(BaseModel):
@@ -112,17 +114,29 @@ def mount(app, current_user):
 
     @app.post("/api/nutrition/food", status_code=201)
     def add_food(item: FoodEntry, user=Depends(current_user)):
+        with connect() as db:
+            if item.client_entry_id:
+                existing = db.execute("SELECT id FROM food_logs WHERE user_id=? AND client_entry_id=?",
+                                      (user["id"], item.client_entry_id)).fetchone()
+                if existing:
+                    return {"id": existing["id"], "duplicate": True}
         flags = allergen_flags(item.ingredients, blocked(user["id"]))
         if flags:
             raise HTTPException(422, {"blocked_allergens": flags})
         if not item.label_checked:
             raise HTTPException(422, "Confirm the complete ingredient label and cross-contact risk before saving")
         with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if item.client_entry_id:
+                existing = db.execute("SELECT id FROM food_logs WHERE user_id=? AND client_entry_id=?",
+                                      (user["id"], item.client_entry_id)).fetchone()
+                if existing:
+                    return {"id": existing["id"], "duplicate": True}
             food_id = db.execute(
-                """INSERT INTO food_logs(user_id,date,meal_name,calories,fluid_ml,protein_g,carbs_g,fat_g,ingredients_text,label_checked)
-                   VALUES(?,?,?,?,?,?,?,?,?,1)""",
+                """INSERT INTO food_logs(user_id,date,meal_name,calories,fluid_ml,protein_g,carbs_g,fat_g,ingredients_text,label_checked,client_entry_id)
+                   VALUES(?,?,?,?,?,?,?,?,?,1,?)""",
                 (user["id"], item.date.isoformat(), item.meal_name, item.calories,
-                 item.fluid_ml, item.protein_g, item.carbs_g, item.fat_g, item.ingredients),
+                 item.fluid_ml, item.protein_g, item.carbs_g, item.fat_g, item.ingredients,item.client_entry_id),
             ).lastrowid
             db.execute("INSERT OR IGNORE INTO memory_entries(user_id,source_type,source_id,text) VALUES(?,?,?,?)",
                        (user["id"], "food", food_id, f"Meal {item.date}: {item.meal_name}, {item.calories} kcal"))
