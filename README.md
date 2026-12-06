@@ -47,7 +47,7 @@ curl http://127.0.0.1:8000/api/health
 
 The seed command is safe to rerun: it preserves the existing admin password and any edited entries. It never creates a default password. Member allergen entries are stored separately. Keep the local server and backups secured because they contain health data.
 
-Use Readiness → Download backup with images to export your account's structured JSON and locally stored images in one ZIP file (50 MB maximum). The JSON-only export includes image paths but not image bytes. Restoring an archive is not automated yet; preserve the ZIP securely.
+Use Readiness → Download backup with images to export your account's structured JSON and locally stored images in one ZIP file (50 MB maximum). To import personal logs into an account with no existing personal logs, use Readiness → Restore personal records with a JSON backup (5 MB maximum). The importer remaps exercise, workout, and meal IDs to the receiving account, checks ingredients against its current allergen shield, and refuses repeat imports. It does not restore images, photo scans, squad membership, passwords, account settings, or vector embeddings. A ZIP archive must be preserved separately; automatic archive restoration is not available.
 
 ## Optional local coach
 
