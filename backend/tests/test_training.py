@@ -70,3 +70,18 @@ def test_workout_diff_and_friend_isolation(tmp_path, monkeypatch):
     assert saved.status_code == replay.status_code == 201
     assert saved.json()["id"] == replay.json()["id"]
     assert len(c.get("/api/workouts", headers=mh).json()) == 1
+    session_payload = {"date": "2026-12-07", "split_type": "upper", "client_entry_id": "offline-session-00001",
+                       "sets": [{"exercise_name": "Row", "category": "upper", "weight": 30, "reps": 10},
+                                {"exercise_name": "Row", "category": "upper", "weight": 35, "reps": 8},
+                                {"exercise_name": "Push-Up", "category": "upper", "weight": 0, "reps": 12}]}
+    logged = c.post("/api/workouts/offline-session", headers=mh, json=session_payload)
+    repeated = c.post("/api/workouts/offline-session", headers=mh, json=session_payload)
+    assert logged.status_code == repeated.status_code == 201
+    assert logged.json()["sets"] == 3
+    assert repeated.json()["id"] == logged.json()["id"] and repeated.json()["duplicate"] is True
+    from app.database import connect
+    with connect() as db:
+        sets = db.execute("SELECT set_number FROM workout_sets WHERE session_id=? ORDER BY id",
+                          (logged.json()["id"],)).fetchall()
+    assert [entry[0] for entry in sets] == [1, 2, 1]
+    assert len(c.get("/api/workouts", headers=mh).json()) == 2

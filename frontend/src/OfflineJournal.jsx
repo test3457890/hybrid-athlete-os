@@ -82,6 +82,7 @@ export default function OfflineJournal({ user, api }) {
   const [split, setSplit] = useState('upper')
   const [weight, setWeight] = useState('0')
   const [reps, setReps] = useState('10')
+  const [sessionSets, setSessionSets] = useState([])
   const [meal, setMeal] = useState('')
   const [ingredients, setIngredients] = useState('')
   const [calories, setCalories] = useState('')
@@ -102,16 +103,20 @@ export default function OfflineJournal({ user, api }) {
       const safeName = user?.username || username.trim()
       if (!safeName || passphrase.length < 12) throw new Error('Enter your username and a passphrase of at least 12 characters.')
       if (entryType === 'food' && !labelChecked) throw new Error('Check the ingredient label before queuing food.')
+      if (entryType === 'session' && !sessionSets.length) throw new Error('Add at least one set to the session.')
       const id = crypto.randomUUID()
       const data = entryType === 'checkin'
         ? { date: localDate(), energy_1_to_10: Number(energy), client_entry_id: id }
-        : entryType === 'workout'
+        : entryType === 'session'
+          ? { date: localDate(), split_type: split, sets: sessionSets, client_entry_id: id }
+          : entryType === 'workout'
           ? { date: localDate(), split_type: split, exercise_name: exercise, category: split,
               weight: Number(weight), reps: Number(reps), client_entry_id: id }
           : { date: localDate(), meal_name: meal, ingredients, calories: Number(calories),
               label_checked: true, client_entry_id: id }
       const payload = await encrypt({ kind: entryType, data }, passphrase)
       await add({ username: safeName.toLowerCase(), ...payload })
+      if (entryType === 'session') setSessionSets([])
       setMessage('Encrypted entry saved on this device. Sign in and sync when back online.')
     } catch (error) { setMessage(error.message) }
   }
@@ -125,7 +130,8 @@ export default function OfflineJournal({ user, api }) {
       for (const record of await records()) {
         if (record.username !== user.username.toLowerCase()) continue
         const entry = await decrypt(record, passphrase)
-        const path = entry.kind === 'workout' ? '/api/workouts/offline'
+        const path = entry.kind === 'session' ? '/api/workouts/offline-session'
+          : entry.kind === 'workout' ? '/api/workouts/offline'
           : entry.kind === 'food' ? '/api/nutrition/food' : '/api/readiness'
         try {
           await api(path, { method: 'POST', body: JSON.stringify(entry.data || entry) })
@@ -155,19 +161,35 @@ export default function OfflineJournal({ user, api }) {
 
   return <section className="box mt-8 max-w-xl" aria-label="Offline entries">
     <h2 className="text-xl font-semibold">Encrypted offline entries</h2>
-    <p className="mt-2 text-sm text-[#bcb4a5]">Opt in to save a check-in, one workout set, or a labeled meal on this device. Keep your passphrase: it cannot be recovered, and clearing browser data deletes the queue. No account token is stored here.</p>
+    <p className="mt-2 text-sm text-[#bcb4a5]">Opt in to save a check-in, workout set or session, or a labeled meal on this device. Keep your passphrase: it cannot be recovered, and clearing browser data deletes the queue. No account token is stored here.</p>
     <form onSubmit={save} className="mt-5 space-y-4">
       {!user && <label className="block text-sm">Account username<input className="field" value={username} onChange={e => setUsername(e.target.value)} required /></label>}
       <label className="block text-sm">Private offline passphrase<input className="field" type="password" minLength="12" value={passphrase} onChange={e => setPassphrase(e.target.value)} autoComplete="off" required /></label>
       <label className="block text-sm">Entry type<select className="field" value={entryType} onChange={e => setEntryType(e.target.value)}>
-        <option value="checkin">Energy check-in</option><option value="workout">Workout set</option><option value="food">Meal</option>
+        <option value="checkin">Energy check-in</option><option value="workout">Workout set</option><option value="session">Workout session</option><option value="food">Meal</option>
       </select></label>
       {entryType === 'checkin' && <label className="block text-sm">Energy (1–10)<input className="field" type="number" min="1" max="10" value={energy} onChange={e => setEnergy(e.target.value)} required /></label>}
-      {entryType === 'workout' && <>
+      {(entryType === 'workout' || entryType === 'session') && <>
         <label className="block text-sm">Workout category<select className="field" value={split} onChange={e => setSplit(e.target.value)}><option value="upper">Upper</option><option value="lower">Lower</option><option value="core">Core</option><option value="cardio">Cardio</option></select></label>
         <label className="block text-sm">Exercise name<input className="field" required value={exercise} onChange={e => setExercise(e.target.value)} /></label>
         <label className="block text-sm">Weight<input className="field" type="number" min="0" required value={weight} onChange={e => setWeight(e.target.value)} /></label>
         <label className="block text-sm">Reps<input className="field" type="number" min="0" required value={reps} onChange={e => setReps(e.target.value)} /></label>
+        {entryType === 'session' && <>
+          <button className="rounded-xl border border-[#e5a74c] px-4 py-3 text-sm" type="button" onClick={() => {
+            if (exercise.trim().length < 2 || !Number.isFinite(Number(weight)) || Number(weight) < 0 || !Number.isInteger(Number(reps)) || Number(reps) < 0) {
+              setMessage('Enter an exercise, nonnegative weight, and whole number of reps before adding a set.'); return
+            }
+            if (sessionSets.length >= 60) { setMessage('A session is limited to 60 sets.'); return }
+            setSessionSets([...sessionSets, { exercise_name: exercise.trim(), category: split,
+              weight: Number(weight), reps: Number(reps) }])
+            setMessage('Set added to this session on this device.')
+          }}>Add set to session</button>
+          <p className="text-sm text-[#bcb4a5]">{sessionSets.length} set(s) ready to encrypt. Save to queue when finished.</p>
+          {sessionSets.map((item, index) => <div className="flex items-center justify-between text-sm" key={index}>
+            <span>{index + 1}. {item.exercise_name} · {item.weight} × {item.reps}</span>
+            <button type="button" className="px-3 py-2 text-[#e5a74c]" onClick={() => setSessionSets(sessionSets.filter((_, i) => i !== index))}>Remove</button>
+          </div>)}
+        </>}
       </>}
       {entryType === 'food' && <>
         <label className="block text-sm">Meal name<input className="field" required value={meal} onChange={e => setMeal(e.target.value)} /></label>
