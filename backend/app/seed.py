@@ -13,6 +13,7 @@ EXERCISES = [
  ("Press", "upper", "Choose a comfortable variation"),
  ("Row", "upper", "Choose a comfortable variation"),
  ("Plank", "core", "Choose a comfortable variation"),
+ ("Push-Up", "upper", "Bodyweight; adjust difficulty to ability"),
 ]
 STAPLES = [
  ("White rice", "white rice"), ("Potatoes", "potatoes"), ("Rolled oats", "rolled oats"),
@@ -67,6 +68,9 @@ def seed():
         for name, ingredients in STAPLES:
             db.execute("INSERT OR IGNORE INTO meal_presets(user_id,name,ingredients_text,cost_tier,is_allergen_safe) VALUES(?,?,?,?,?)",
                        (admin_id, name, ingredients, "budget", 0))
+        for name in ("Coconut oil", "Olive oil"):
+            db.execute("UPDATE meal_presets SET calories=120 WHERE user_id=? AND name=? AND calories IS NULL",
+                       (admin_id, name))
     print(f"Admin '{username}' and baseline entries ready.")
 
 

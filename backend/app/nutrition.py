@@ -17,8 +17,16 @@ ALIASES = {
 
 def allergen_flags(ingredients, blocked):
     text = ingredients.casefold()
-    return sorted({allergen for allergen in blocked
-                   if any(word.casefold() in text for word in (allergen, *ALIASES.get(allergen, ())))})
+    flags = set()
+    for allergen in blocked:
+        terms = (allergen, *ALIASES.get(allergen, ()))
+        checked = text
+        if allergen == "dairy":
+            # Plant milks are not dairy ingredients, though their full labels still need checking.
+            checked = checked.replace("coconut milk", "").replace("oat milk", "")
+        if any(word.casefold() in checked for word in terms):
+            flags.add(allergen)
+    return sorted(flags)
 
 
 class FoodEntry(BaseModel):

@@ -8,6 +8,27 @@ from pydantic import BaseModel, Field
 from .database import connect
 
 MODES = {"full_week", "crowded_gym", "travel", "run_circuit"}
+TEMPLATES = {
+    "full_week": {
+        "Monday": "Upper body", "Tuesday": "Lower body",
+        "Wednesday": "Core, calisthenics, or cardio catch-up",
+        "Thursday": "Upper body", "Friday": "Lower body",
+        "Saturday": "Core, cardio, or catch-up", "Sunday": "Full rest",
+    },
+    "crowded_gym": {
+        "Day A · Push and legs": ["Squat", "Dumbbell bench press", "Walking lunges", "Overhead dumbbell press"],
+        "Day B · Pull and hinge": ["Deadlift", "Lat pulldown", "Seated cable row", "Farmer carries"],
+        "guidance": "Start with 3 sets of 8–10 and about two minutes rest; adapt to your ability.",
+    },
+    "travel": {"bodyweight": ["Push-ups", "Hollow holds", "Planks", "Side planks", "Squats", "Lunges"],
+               "guidance": "Use the recovery/deload flag when appropriate."},
+    "run_circuit": {"rounds": 3, "movements": [
+        "Squat jumps 12", "Slow squats 24", "Side lunges 15 per side",
+        "Elevated push-ups 12", "Push-ups 24", "Arm exercises",
+        "Hollow hold 1 minute", "Superman 30 seconds", "Plank 1 minute",
+        "Side plank 30 seconds per side", "Russian twists 12", "Leg raises 30",
+    ]},
+}
 VIDEOS = {
     "Squat": ("Learning to Squat", "Starting Strength", "https://www.youtube.com/watch?v=nhoikoUEI8U"),
     "Deadlift": ("Learning to Deadlift", "Starting Strength", "https://www.youtube.com/watch?v=p2OPUi4xGrM"),
@@ -86,8 +107,25 @@ def diff_sessions(db, session):
              "volume_delta": round((record["volume"] or 0) - (old.get(name, {}).get("volume") or 0), 2),
              "rep_delta": (record["reps"] or 0) - (old.get(name, {}).get("reps") or 0),
              "max_weight_delta": (record["max_weight"] or 0) - (old.get(name, {}).get("max_weight") or 0),
+             "current_max_weight": record["max_weight"] or 0,
              "previous": name in old}
             for name, record in current.items()]
+
+
+def fatigue_warnings(exercise_count, deltas, prior_accessories=()):
+    warnings = []
+    if exercise_count > 12:
+        warnings.append("More than 12 exercises in this session")
+    compounds = ("squat", "deadlift", "bench press", "row", "press")
+    for item in deltas:
+        if item["previous"] and item["exercise"] in prior_accessories and any(name in item["exercise"].lower() for name in compounds):
+            previous_weight = item["max_weight_delta"]
+            # A negative weight change beyond 20% of the prior maximum is a possible fatigue cue.
+            current_weight = item.get("current_max_weight", 0)
+            prior = current_weight - previous_weight
+            if prior > 0 and current_weight < prior * 0.8:
+                warnings.append(f"{item['exercise']} maximum load dropped over 20%")
+    return warnings
 
 
 def mount(app, current_user):
@@ -95,6 +133,10 @@ def mount(app, current_user):
     def videos(user=Depends(current_user)):
         return [{"exercise": name, "title": title, "creator": creator, "url": url}
                 for name, (title, creator, url) in VIDEOS.items()]
+
+    @app.get("/api/training/templates")
+    def templates(user=Depends(current_user)):
+        return TEMPLATES
 
     @app.get("/api/exercises")
     def exercises(user=Depends(current_user)):
@@ -171,14 +213,27 @@ def mount(app, current_user):
                            (datetime.now(UTC).isoformat(), session_id))
             count = db.execute("SELECT COUNT(DISTINCT exercise_id) FROM workout_sets WHERE session_id=?",
                                (session_id,)).fetchone()[0]
-            warning = count > 12
+            deltas = diff_sessions(db, session)
+            ordered = db.execute(
+                """SELECT s.id,e.name,e.category FROM workout_sets s JOIN exercises e ON e.id=s.exercise_id
+                   WHERE s.session_id=? ORDER BY s.id""", (session_id,),
+            ).fetchall()
+            first_seen = {}
+            for row in ordered:
+                first_seen.setdefault(row["name"], row["id"])
+            prior_accessories = {row["name"] for row in ordered if row["category"] == "upper"
+                                 and not any(word in row["name"].lower() for word in ("squat", "deadlift", "bench press", "row", "press"))}
+            compound_after_accessory = {name for name, first in first_seen.items()
+                                         if any(row["id"] < first and row["name"] in prior_accessories for row in ordered)}
+            warnings = fatigue_warnings(count, deltas, compound_after_accessory)
+            warning = bool(warnings)
             db.execute("UPDATE workout_sessions SET volume_warning_triggered=? WHERE id=?",
                        (int(warning), session_id))
             db.execute("INSERT OR IGNORE INTO memory_entries(user_id,source_type,source_id,text) VALUES(?,?,?,?)",
                        (user["id"], "workout", session_id,
                         f"Workout {session['date']}, {session['split_type']}, {count} exercises"))
             return {"id": session_id, "exercise_count": count, "volume_warning": warning,
-                    "deltas": diff_sessions(db, session)}
+                    "warnings": warnings, "deltas": deltas}
 
     @app.post("/api/squads", status_code=201)
     def create_squad(item: SquadCreate, user=Depends(current_user)):

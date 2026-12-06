@@ -10,9 +10,11 @@ export default function Workspace({ api, user }) {
   const [section, setSection] = useState('training')
   const [exercises, setExercises] = useState([])
   const [videos, setVideos] = useState([])
+  const [templates, setTemplates] = useState({})
   const [workouts, setWorkouts] = useState([])
   const [squads, setSquads] = useState([])
   const [food, setFood] = useState([])
+  const [presets, setPresets] = useState([])
   const [session, setSession] = useState(null)
   const [mode, setMode] = useState(user.active_mode)
   const [selectedExercise, setSelectedExercise] = useState('')
@@ -44,11 +46,12 @@ export default function Workspace({ api, user }) {
 
   async function refresh() {
     try {
-      const [e, v, w, s, f, r] = await Promise.all([
+      const [e, v, w, s, f, r, t, p] = await Promise.all([
         api('/api/exercises'), api('/api/training/videos'), api('/api/workouts'),
-        api('/api/squads'), api('/api/nutrition/food'), api('/api/readiness'),
+        api('/api/squads'), api('/api/nutrition/food'), api('/api/readiness'), api('/api/training/templates'),
+        api('/api/nutrition/presets'),
       ])
-      setExercises(e); setVideos(v); setWorkouts(w); setSquads(s); setFood(f); setReadiness(r)
+      setExercises(e); setVideos(v); setWorkouts(w); setSquads(s); setFood(f); setReadiness(r); setTemplates(t); setPresets(p)
       if (!selectedExercise && e.length) setSelectedExercise(String(e[0].id))
     } catch (error) { setMessage(error.message) }
   }
@@ -128,6 +131,10 @@ export default function Workspace({ api, user }) {
           await api('/api/training/mode', { method: 'PUT', body: JSON.stringify({ mode }) })
           setMessage('Training mode saved.')
         })}>Save mode</button>
+        <div className="mt-5 rounded-xl bg-[#171715] p-4 text-sm text-[#bcb4a5]">
+          {Object.entries(templates[mode] || {}).map(([name, value]) =>
+            <p className="mt-2" key={name}><span className="font-semibold text-[#e5a74c]">{name}:</span> {Array.isArray(value) ? value.join(' · ') : value}</p>)}
+        </div>
         <h3 className="mt-9 text-lg font-semibold">Start a session</h3>
         <div className="mt-3 flex flex-wrap gap-2">
           {['upper', 'lower', 'core', 'cardio'].map(split =>
@@ -195,6 +202,11 @@ export default function Workspace({ api, user }) {
       <section className="box">
         <h2 className="text-2xl font-semibold">Food log</h2>
         <p className="mt-2 text-sm text-[#bcb4a5]">Read the full package label and cross-contact warning before logging. Text matching cannot confirm a food is safe.</p>
+        <div className="mt-5 flex flex-wrap gap-2">
+          {presets.map(p => <button type="button" key={p.id}
+            onClick={() => { setMeal(p.name); setIngredients(p.ingredients_text); setCalories(p.calories ?? '') }}
+            className="rounded-lg border border-[#60523d] px-3 py-2 text-sm hover:bg-[#383123]">{p.name}</button>)}
+        </div>
         <form className="mt-5 space-y-4" onSubmit={e => { e.preventDefault(); action(async () => {
           await api('/api/nutrition/food', { method: 'POST', body: JSON.stringify({
             date: day(), meal_name: meal, ingredients, calories: Number(calories), label_checked: true,
@@ -292,6 +304,17 @@ export default function Workspace({ api, user }) {
           const link = document.createElement('a'); link.href = url; link.download = 'athlete-backup.json'
           link.click(); URL.revokeObjectURL(url)
         })}>Download JSON backup</button>
+        <h3 className="mt-8 font-semibold">Import check-ins from CSV</h3>
+        <p className="mt-2 text-sm text-[#bcb4a5]">Columns: date, energy_1_to_10, and optional rhr_7d, body_battery, sleep_score. New rows are appended.</p>
+        <input type="file" accept=".csv,text/csv" className="mt-4 block max-w-full text-sm" onChange={event => {
+          const file = event.target.files?.[0]
+          if (file) action(async () => {
+            const result = await api('/api/readiness/import-csv', {
+              method: 'POST', headers: { 'Content-Type': 'text/csv' }, body: await file.text(),
+            })
+            setMessage(`Imported ${result.imported} check-ins.`)
+          })
+        }} />
       </section>
     </div>}
     {section === 'coach' && <section className="box max-w-2xl">
