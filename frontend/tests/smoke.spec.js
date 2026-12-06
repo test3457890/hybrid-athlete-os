@@ -63,3 +63,30 @@ test('encrypted offline queue keeps a rejected meal and syncs the next check-in'
   await page.getByRole('button', { name: 'readiness', exact: true }).click()
   await expect(page.getByText(/Energy 7\/10/)).toBeVisible()
 })
+
+test('photo estimate requires a reviewed allergen-safe label before logging', async ({ page }) => {
+  await page.route('**/api/nutrition/photo-scan', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ items: ['Unverified meal'], estimated: {
+      calories_min: 600, calories_max: 900, fluid_ml: 300, protein_g: 20, carbs_g: 60, fat_g: 20,
+    }, allergen_flag: true, requires_label_check: true }),
+  }))
+  await page.goto('/')
+  await page.getByLabel('Username', { exact: true }).fill('admin')
+  await page.getByLabel('Password', { exact: true }).fill(process.env.ATHLETE_ADMIN_PASSWORD)
+  await page.locator('form').first().getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('button', { name: 'nutrition', exact: true }).click()
+  await page.locator('input[type=file][accept="image/png,image/jpeg"]').setInputFiles({
+    name: 'food.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a' + '00'.repeat(20), 'hex'),
+  })
+  await expect(page.getByText('Estimated calories: 600–900.')).toBeVisible()
+  await page.getByLabel('Reviewed meal name').fill('Reviewed snack')
+  await page.getByLabel('Full verified ingredients').fill(process.env.ATHLETE_ADMIN_ALLERGENS.split(',')[0])
+  await page.getByLabel('Verified calories').fill('220')
+  await page.getByLabel(/I checked the full ingredient label/).last().check()
+  await page.getByRole('button', { name: 'Save reviewed meal' }).click()
+  await expect(page.getByRole('alert')).toContainText('Blocked allergens')
+  await page.getByLabel('Full verified ingredients').fill('white rice')
+  await page.getByRole('button', { name: 'Save reviewed meal' }).click()
+  await expect(page.getByText(/Reviewed snack · 220 kcal/)).toBeVisible()
+})

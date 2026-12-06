@@ -25,7 +25,7 @@ Review the current `main` branch of `test3457890/hybrid-athlete-os` against the 
 - Google Health API v4 OAuth and native Android Health Connect / iOS HealthKit permissions and imports are not wired. Native projects need SDKs, provider credentials, and a public privacy-policy URL.
 - Group coach uses opted-in shared workout counts, not private fitness baselines.
 - Chroma indexing occurs when the coach retrieves memory; it is optional and not an always-on background indexing service.
-- Photo estimates are flagged unverified; they do not become food logs automatically. Image generation depends on a user-supplied ComfyUI API workflow.
+- Photo estimates are flagged unverified; the user can save a reviewed meal with separately entered verified ingredients and values. Model guesses do not become food logs automatically. Image generation depends on a user-supplied ComfyUI API workflow.
 - Voice supports local clip transcription and answer playback when optional models are installed; continuous hands-free set logging is not complete.
 - Personal JSON log restoration is available into an account with no existing personal logs, with remapped IDs and allergen checks. ZIP archive and image restoration is not implemented. Archive exports are limited to 50 MB of local images; JSON import to 5 MB. Validate restore against realistic historical exports.
 

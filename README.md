@@ -59,6 +59,8 @@ For food photos, use the optional local Ollama vision model. Scans remain flagge
 
 For generated illustrations, configure `ATHLETE_COMFY_WORKFLOW` with the absolute path to an exported ComfyUI API workflow JSON and `ATHLETE_COMFY_TEXT_NODE` with the workflow's positive prompt node ID. Set `ATHLETE_COMFY_URL` when the service is not on localhost port 8188. Output PNGs are stored per user under `data/generated_images/`. Generated exercise form images can be inaccurate; use the linked instructor videos as a reference.
 
+The photo scan displays an unverified calorie range, fluid estimate (ml and fl oz), and macro estimates. To save a meal, fill in the actual complete ingredients and values you verified from its label or recipe, then check the label and cross-contact confirmation. The model's guesses are never automatically written into the food log.
+
 ## Docker
 
 Set `ATHLETE_JWT_SECRET`, `ATHLETE_ADMIN_PASSWORD`, and `ATHLETE_ADMIN_ALLERGENS` in your shell (as in the local setup above), then run:
