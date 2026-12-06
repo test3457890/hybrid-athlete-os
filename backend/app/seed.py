@@ -66,7 +66,7 @@ def seed():
                        (admin_id, item["name"], item["category"], item.get("equipment_notes", "")))
         for name, ingredients in STAPLES:
             db.execute("INSERT OR IGNORE INTO meal_presets(user_id,name,ingredients_text,cost_tier,is_allergen_safe) VALUES(?,?,?,?,?)",
-                       (admin_id, name, ingredients, "budget", 1))
+                       (admin_id, name, ingredients, "budget", 0))
     print(f"Admin '{username}' and baseline entries ready.")
 
 

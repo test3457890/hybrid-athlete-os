@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import Workspace from './Workspace.jsx'
 import './style.css'
 
 async function request(path, options = {}, token) {
@@ -17,8 +18,8 @@ async function request(path, options = {}, token) {
 }
 
 const panels = [
-  { icon: '▤', title: 'Training', description: 'Modes, workouts, and progress', phase: 'Next: Phase 2' },
-  { icon: '◉', title: 'Nutrition', description: 'Allergy safe meals and fueling', phase: 'Planned: Phase 3' },
+  { icon: '▤', title: 'Training', description: 'Modes, workouts, and progress', phase: 'Available now' },
+  { icon: '◉', title: 'Nutrition', description: 'Allergy checked meals and fueling', phase: 'Available now' },
   { icon: '✧', title: 'Coach', description: 'Local AI, voice, and visuals', phase: 'Planned: Phase 4' },
   { icon: '⌁', title: 'Readiness', description: 'Check-ins and wearable data', phase: 'Planned: Phase 5' },
 ]
@@ -121,6 +122,7 @@ function App() {
             <p className="mt-6 text-xs font-semibold uppercase tracking-widest text-[#e5a74c]">{panel.phase}</p>
           </section>)}
         </div>
+        <Workspace api={(path, options) => request(path, options, token)} user={user} />
         {user.role === 'admin' && <section className="mt-8 rounded-2xl border border-[#64523a] bg-[#29261f] p-7">
           <h2 className="text-xl font-semibold">Invite a training partner</h2>
           <p className="mt-2 text-sm text-[#bcb4a5]">Generate a single-use code and share it privately.</p>

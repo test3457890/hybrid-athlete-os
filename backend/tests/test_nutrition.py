@@ -1,0 +1,37 @@
+import importlib
+
+from fastapi.testclient import TestClient
+
+
+def test_allergen_isolation_and_fueling(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATHLETE_DB_PATH", str(tmp_path / "test.sqlite"))
+    monkeypatch.setenv("ATHLETE_JWT_SECRET", "test-secret-at-least-thirty-two-characters")
+    monkeypatch.setenv("ATHLETE_ADMIN_PASSWORD", "admin test password 123")
+    monkeypatch.setenv("ATHLETE_ADMIN_ALLERGENS", "example-allergen,soy")
+    from app import main, seed
+    importlib.reload(main)
+    seed.seed()
+    c = TestClient(main.app)
+    admin = c.post("/api/auth/login", json={"username": "admin", "password": "admin test password 123"}).json()
+    ah = {"Authorization": f"Bearer {admin['access_token']}"}
+    invite = c.post("/api/auth/invites", headers=ah).json()["invite_code"]
+    member = c.post("/api/auth/register", json={"username": "friend", "password": "member test password 123",
+                                                "invite_code": invite, "blocked_allergens": ["sesame"]}).json()
+    mh = {"Authorization": f"Bearer {member['access_token']}"}
+    food = {"date": "2026-12-06", "meal_name": "Sample", "ingredients": "tofu and rice",
+            "label_checked": True, "calories": 300}
+    assert c.post("/api/nutrition/food", headers=ah, json=food).status_code == 422
+    assert c.post("/api/nutrition/food", headers=mh, json=food).status_code == 201
+    assert c.get("/api/nutrition/food", headers=ah).json() == []
+    assert c.post("/api/nutrition/food", headers=mh,
+                  json={**food, "label_checked": False}).status_code == 422
+    basic = c.post("/api/nutrition/fueling", headers=ah,
+                   json={"event_date": "2026-12-07", "event_type": "hike", "duration_mins": 120}).json()
+    ruck = c.post("/api/nutrition/fueling", headers=ah,
+                  json={"event_date": "2026-12-07", "event_type": "ruck", "duration_mins": 120,
+                        "is_ruck": True}).json()
+    assert basic["timeline"]["water_ml_per_hour_range"] == [500, 750]
+    assert ruck["timeline"]["water_ml_per_hour_range"] == [600, 900]
+    assert c.get("/api/nutrition/fueling", headers=mh).json() == []
+    week = c.get("/api/nutrition/week", headers=ah).json()
+    assert week["targets_generated"] is False

@@ -34,12 +34,13 @@ CREATE TABLE IF NOT EXISTS squad_members (
 CREATE TABLE IF NOT EXISTS exercises (
  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL,
  category TEXT NOT NULL, equipment_notes TEXT, default_sets INTEGER, default_reps INTEGER,
- generated_image_path TEXT, UNIQUE(user_id,name)
+ generated_image_path TEXT, video_url TEXT, UNIQUE(user_id,name)
 );
 CREATE TABLE IF NOT EXISTS workout_sessions (
  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
  squad_id INTEGER REFERENCES squads(id), date TEXT NOT NULL, mode TEXT NOT NULL,
- split_type TEXT, notes TEXT, volume_warning_triggered INTEGER NOT NULL DEFAULT 0
+ split_type TEXT, notes TEXT, volume_warning_triggered INTEGER NOT NULL DEFAULT 0,
+ completed_at TEXT
 );
 CREATE TABLE IF NOT EXISTS workout_sets (
  id INTEGER PRIMARY KEY, session_id INTEGER NOT NULL REFERENCES workout_sessions(id),
@@ -106,3 +107,10 @@ def connect():
 def initialize():
     with connect() as db:
         db.executescript(SCHEMA)
+        for table, column, definition in [
+            ("exercises", "video_url", "TEXT"),
+            ("workout_sessions", "completed_at", "TEXT"),
+        ]:
+            existing = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
+            if column not in existing:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
