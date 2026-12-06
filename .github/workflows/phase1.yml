@@ -41,6 +41,8 @@ jobs:
       - run: docker compose up --build -d backend frontend
       - run: docker compose exec -T backend python -m app.seed
       - run: curl --fail --retry 10 --retry-delay 2 --retry-connrefused http://127.0.0.1:8000/api/health
-      - run: curl --fail --retry 10 --retry-delay 2 --retry-connrefused http://127.0.0.1:5173/
+      - run: curl --fail --retry 15 --retry-delay 2 --retry-all-errors http://127.0.0.1:5173/
+      - if: failure()
+        run: docker compose logs backend frontend
       - if: always()
         run: docker compose down --volumes
