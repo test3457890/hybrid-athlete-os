@@ -26,6 +26,15 @@ export default function Workspace({ api, user }) {
   const [squadName, setSquadName] = useState('')
   const [squadInvite, setSquadInvite] = useState('')
   const [newInvite, setNewInvite] = useState('')
+  const [selectedSquad, setSelectedSquad] = useState('')
+  const [squadFeed, setSquadFeed] = useState([])
+  const [squadEvents, setSquadEvents] = useState([])
+  const [squadLeaders, setSquadLeaders] = useState([])
+  const [eventTitle, setEventTitle] = useState('')
+  const [eventDate, setEventDate] = useState(day())
+  const [eventCategory, setEventCategory] = useState('hike')
+  const [groupGoal, setGroupGoal] = useState('')
+  const [groupAnswer, setGroupAnswer] = useState('')
   const [ingredients, setIngredients] = useState('')
   const [meal, setMeal] = useState('')
   const [calories, setCalories] = useState('')
@@ -74,6 +83,17 @@ export default function Workspace({ api, user }) {
     setMessage('')
     try { await work(); await refresh() }
     catch (error) { setMessage(error.message) }
+  }
+
+  async function loadSquad(id) {
+    setSelectedSquad(String(id))
+    try {
+      const [feed, events, leaders] = await Promise.all([
+        api(`/api/squads/${id}/feed`), api(`/api/squads/${id}/events`),
+        api(`/api/squads/${id}/leaderboard`),
+      ])
+      setSquadFeed(feed); setSquadEvents(events); setSquadLeaders(leaders)
+    } catch (error) { setMessage(error.message) }
   }
 
   const videoFor = name => videos.find(v => v.exercise.toLowerCase() === name.toLowerCase())
@@ -288,13 +308,45 @@ export default function Workspace({ api, user }) {
       </section>
       <section className="box"><h2 className="text-2xl font-semibold">Your squads</h2>
         {squads.map(s => <div key={s.id} className="mt-5 rounded-xl border border-[#504a3e] p-4">
-          <p className="font-semibold">{s.name}</p>
+          <button className="font-semibold text-[#e5a74c] underline" onClick={() => loadSquad(s.id)}>{s.name}</button>
           <label className="mt-3 block text-sm"><input type="checkbox" className="mr-2" checked={!!s.share_workouts_bool}
             onChange={e => action(() => api(`/api/squads/${s.id}/sharing`, {
               method: 'PUT', body: JSON.stringify({ share_workouts: e.target.checked, share_streaks: !!s.share_streaks_bool }),
             }))} />Share completed workouts</label>
         </div>)}
       </section>
+      {selectedSquad && <section className="box lg:col-span-2">
+        <h2 className="text-2xl font-semibold">Squad activity</h2>
+        <div className="mt-5 grid gap-8 md:grid-cols-2">
+          <div><h3 className="font-semibold">Shared workouts</h3>
+            {squadFeed.map((entry, index) => <p key={index} className="mt-2 text-sm text-[#bcb4a5]">{entry.date} · {entry.username} · {entry.split_type}</p>)}
+            <h3 className="mt-6 font-semibold">Weekly leaderboard</h3>
+            {squadLeaders.map(entry => <p key={entry.username} className="mt-2 text-sm text-[#bcb4a5]">{entry.username}: {entry.completed_workouts} shared sessions</p>)}
+          </div>
+          <div><h3 className="font-semibold">Scheduled events</h3>
+            {squadEvents.map(event => <p key={event.id} className="mt-2 text-sm text-[#bcb4a5]">{event.event_date} · {event.title} · {event.event_type}</p>)}
+            <label className="mt-5 block text-sm">New event<input className="field" value={eventTitle} onChange={e => setEventTitle(e.target.value)} /></label>
+            <label className="mt-3 block text-sm">Event date<input className="field" type="date" value={eventDate} onChange={e => setEventDate(e.target.value)} /></label>
+            <label className="mt-3 block text-sm">Event type<select className="field" value={eventCategory} onChange={e => setEventCategory(e.target.value)}><option value="hike">Hike</option><option value="ruck">Ruck</option><option value="gym">Gym</option><option value="other">Other</option></select></label>
+            <button className="btn mt-3" onClick={() => action(async () => {
+              await api(`/api/squads/${selectedSquad}/events`, { method: 'POST', body: JSON.stringify({
+                title: eventTitle, event_date: eventDate, event_type: eventCategory,
+              }) })
+              setEventTitle(''); await loadSquad(selectedSquad)
+            })}>Schedule event</button>
+          </div>
+        </div>
+        <h3 className="mt-8 font-semibold">Local group coach</h3>
+        <p className="mt-2 text-sm text-[#bcb4a5]">Only opted-in workout counts are sent to the local model. This is a generated suggestion.</p>
+        <label className="mt-4 block text-sm">Group goal<input className="field" value={groupGoal} onChange={e => setGroupGoal(e.target.value)} /></label>
+        <button className="btn mt-4" onClick={() => action(async () => {
+          const result = await api(`/api/squads/${selectedSquad}/coach`, {
+            method: 'POST', body: JSON.stringify({ goal: groupGoal }),
+          })
+          setGroupAnswer(result.answer)
+        })}>Generate group idea</button>
+        {groupAnswer && <p className="mt-5 whitespace-pre-wrap rounded-xl bg-[#171715] p-4 text-sm">{groupAnswer}</p>}
+      </section>}
     </div>}
     {section === 'readiness' && <div className="grid gap-6 lg:grid-cols-2">
       <section className="box">

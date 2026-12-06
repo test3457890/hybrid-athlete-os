@@ -31,6 +31,12 @@ CREATE TABLE IF NOT EXISTS squad_members (
  role TEXT NOT NULL DEFAULT 'member', share_workouts_bool INTEGER NOT NULL DEFAULT 0,
  share_streaks_bool INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (squad_id,user_id)
 );
+CREATE TABLE IF NOT EXISTS squad_events (
+ id INTEGER PRIMARY KEY, squad_id INTEGER NOT NULL REFERENCES squads(id),
+ created_by_user_id INTEGER NOT NULL REFERENCES users(id),
+ title TEXT NOT NULL, event_date TEXT NOT NULL, event_type TEXT NOT NULL,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS exercises (
  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL,
  category TEXT NOT NULL, equipment_notes TEXT, default_sets INTEGER, default_reps INTEGER,
