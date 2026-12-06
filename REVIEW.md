@@ -20,7 +20,7 @@ Review the current `main` branch of `test3457890/hybrid-athlete-os` against the 
 
 ## Current implementation gaps
 
-- Offline queue covers energy check-ins, single workout sets and manually labeled meals; multi-set workout sessions and photos still require a reachable backend.
+- Offline queue covers energy check-ins, single workout sets, multi-set sessions, and manually labeled meals; photos still require a reachable backend.
 - Garmin Personal API returns a per-request raw preview only; data are not normalized into readiness or refreshed in the background.
 - Google Health API v4 OAuth and native Android Health Connect / iOS HealthKit permissions and imports are not wired. Native projects need SDKs, provider credentials, and a public privacy-policy URL.
 - Group coach uses opted-in shared workout counts, not private fitness baselines.

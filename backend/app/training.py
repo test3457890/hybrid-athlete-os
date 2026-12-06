@@ -76,6 +76,21 @@ class OfflineWorkout(BaseModel):
     client_entry_id: str = Field(min_length=16, max_length=80, pattern=r"^[a-zA-Z0-9-]+$")
 
 
+class OfflineSet(BaseModel):
+    exercise_name: str = Field(min_length=2, max_length=100)
+    category: str = Field(pattern=r"^(upper|lower|core|cardio)$")
+    weight: float = Field(ge=0, le=2000)
+    reps: int = Field(ge=0, le=1000)
+    rpe: float | None = Field(default=None, ge=0, le=10)
+
+
+class OfflineSession(BaseModel):
+    date: date
+    split_type: str = Field(min_length=2, max_length=50)
+    sets: list[OfflineSet] = Field(min_length=1, max_length=60)
+    client_entry_id: str = Field(min_length=16, max_length=80, pattern=r"^[a-zA-Z0-9-]+$")
+
+
 class SquadCreate(BaseModel):
     name: str = Field(min_length=2, max_length=80)
 
@@ -234,6 +249,40 @@ def mount(app, current_user):
                        (user["id"], "workout", session_id,
                         f"Workout {item.date}, {item.split_type}, 1 exercise"))
         return {"id": session_id, "duplicate": False}
+
+    @app.post("/api/workouts/offline-session", status_code=201)
+    def sync_offline_session(item: OfflineSession, user=Depends(current_user)):
+        with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute("SELECT id FROM workout_sessions WHERE user_id=? AND client_entry_id=?",
+                                  (user["id"], item.client_entry_id)).fetchone()
+            if existing:
+                return {"id": existing["id"], "duplicate": True}
+            mode = db.execute("SELECT active_mode FROM users WHERE id=?", (user["id"],)).fetchone()[0]
+            session_id = db.execute(
+                """INSERT INTO workout_sessions
+                   (user_id,date,mode,split_type,notes,completed_at,client_entry_id)
+                   VALUES(?,?,?,?,'Synced offline session',?,?)""",
+                (user["id"], item.date.isoformat(), mode, item.split_type,
+                 datetime.now(UTC).isoformat(), item.client_entry_id),
+            ).lastrowid
+            numbers = {}
+            for set_item in item.sets:
+                db.execute(
+                    "INSERT OR IGNORE INTO exercises(user_id,name,category,equipment_notes) VALUES(?,?,?,'Offline entry')",
+                    (user["id"], set_item.exercise_name, set_item.category),
+                )
+                exercise_id = db.execute("SELECT id FROM exercises WHERE user_id=? AND name=?",
+                                         (user["id"], set_item.exercise_name)).fetchone()[0]
+                numbers[exercise_id] = numbers.get(exercise_id, 0) + 1
+                db.execute("""INSERT INTO workout_sets(session_id,exercise_id,set_number,weight,reps,rpe)
+                              VALUES(?,?,?,?,?,?)""",
+                           (session_id, exercise_id, numbers[exercise_id],
+                            set_item.weight, set_item.reps, set_item.rpe))
+            db.execute("INSERT INTO memory_entries(user_id,source_type,source_id,text) VALUES(?,?,?,?)",
+                       (user["id"], "workout", session_id,
+                        f"Workout {item.date}, {item.split_type}, {len(numbers)} exercises, {len(item.sets)} sets"))
+        return {"id": session_id, "duplicate": False, "sets": len(item.sets)}
 
     @app.post("/api/workouts", status_code=201)
     def create_workout(item: SessionCreate, user=Depends(current_user)):
