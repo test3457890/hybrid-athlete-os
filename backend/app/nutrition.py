@@ -49,6 +49,15 @@ class FuelingRequest(BaseModel):
     squad_id: int | None = None
 
 
+class Targets(BaseModel):
+    daily_calorie_target: int = Field(ge=1200, le=8000)
+    daily_protein_target: int = Field(ge=0, le=500)
+
+
+class ShoppingRequest(BaseModel):
+    preset_ids: list[int] = Field(min_length=1, max_length=30)
+
+
 def fueling_timeline(duration, is_ruck):
     # Planning ranges only; actual hydration varies with sweat loss, conditions, and tolerance.
     lower, upper = (600, 900) if is_ruck else (500, 750)
@@ -81,6 +90,25 @@ def mount(app, current_user):
             entries = db.execute("SELECT * FROM meal_presets WHERE user_id=? ORDER BY name",
                                  (user["id"],)).fetchall()
         return [dict(item) for item in entries]
+
+    @app.put("/api/nutrition/targets")
+    def targets(item: Targets, user=Depends(current_user)):
+        with connect() as db:
+            db.execute("UPDATE users SET daily_calorie_target=?,daily_protein_target=? WHERE id=?",
+                       (item.daily_calorie_target, item.daily_protein_target, user["id"]))
+        return item
+
+    @app.post("/api/nutrition/shopping-list")
+    def shopping_list(item: ShoppingRequest, user=Depends(current_user)):
+        with connect() as db:
+            entries = [db.execute("SELECT id,name,ingredients_text FROM meal_presets WHERE id=? AND user_id=?",
+                                  (preset_id, user["id"])).fetchone() for preset_id in item.preset_ids]
+        if any(entry is None for entry in entries):
+            raise HTTPException(404, "Preset not found")
+        blocked_list = blocked(user["id"])
+        return {"items": [{"name": entry["name"], "ingredients": entry["ingredients_text"],
+                           "blocked_matches": allergen_flags(entry["ingredients_text"], blocked_list),
+                           "label_check_required": True} for entry in entries]}
 
     @app.post("/api/nutrition/food", status_code=201)
     def add_food(item: FoodEntry, user=Depends(current_user)):
@@ -141,7 +169,20 @@ def mount(app, current_user):
                 """SELECT date, mode FROM workout_sessions WHERE user_id=? AND date BETWEEN date('now') AND date('now','+6 days')""",
                 (user["id"],),
             ).fetchall()
+            events = db.execute(
+                """SELECT event_date FROM event_fueling_plans WHERE user_id=?
+                   AND event_date BETWEEN date('now') AND date('now','+6 days')""",
+                (user["id"],),
+            ).fetchall()
         heavy_dates = {row["date"] for row in rows if row["mode"] != "travel"}
-        return {"heavy_days": sorted(heavy_dates), "base_target": target,
-                "guidance": "Do not create a deficit on heavy training days; adjust intake to exertion.",
-                "targets_generated": False}
+        heavy_dates.update(row["event_date"] for row in events)
+        from datetime import timedelta
+        today = date.today()
+        day_plan = [{"date": (today + timedelta(days=i)).isoformat(),
+                     "classification": "high_exertion" if (today + timedelta(days=i)).isoformat() in heavy_dates else "recovery",
+                     "suggested_calories": None if target is None else
+                     target + (400 if (today + timedelta(days=i)).isoformat() in heavy_dates else 0)}
+                    for i in range(7)]
+        return {"days": day_plan, "base_target": target,
+                "guidance": "Planning example only: do not create a deficit on heavy training days.",
+                "targets_generated": target is not None}

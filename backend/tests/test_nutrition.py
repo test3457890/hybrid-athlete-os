@@ -38,3 +38,11 @@ def test_allergen_isolation_and_fueling(tmp_path, monkeypatch):
     assert c.get("/api/nutrition/fueling", headers=mh).json() == []
     week = c.get("/api/nutrition/week", headers=ah).json()
     assert week["targets_generated"] is False
+    assert c.put("/api/nutrition/targets", headers=ah,
+                 json={"daily_calorie_target": 2500, "daily_protein_target": 150}).status_code == 200
+    week = c.get("/api/nutrition/week", headers=ah).json()
+    assert week["targets_generated"] is True
+    assert all(day["suggested_calories"] >= 2500 for day in week["days"])
+    assert c.post("/api/nutrition/shopping-list", headers=mh, json={
+        "preset_ids": [c.get("/api/nutrition/presets", headers=ah).json()[0]["id"]]
+    }).status_code == 404

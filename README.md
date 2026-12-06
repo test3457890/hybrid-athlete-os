@@ -2,7 +2,7 @@
 
 Local training app in active development. The FastAPI backend has SQLite accounts, admin/member roles, single-use invites, workouts with set history and volume comparisons, opt-in squad feeds, food logs with ingredient screening, event fueling plans, manual readiness check-ins, exports, and optional Ollama chat. The React UI exposes these workflows.
 
-**Current limits:** The PWA caches the interface, but authenticated actions require a reachable local server. Wearable API syncing, native mobile health plugins, full training templates, automatic nutrition targets, and offline writes are not yet implemented. Vision scans, image generation, and speech require separately installed local models and have not been integration tested with a running model. The food ingredient screen is a conservative text check, not a guarantee of safety.
+**Current limits:** The PWA caches the interface, but authenticated actions require a reachable local server. Automatic wearable syncing, native mobile health plugins, and offline writes are not yet implemented. The Garmin Personal API offers a one-time raw preview, with no automatic mapping into readiness. Vision scans, image generation, and speech require separately installed local models and have not been integration tested with a running model. The food ingredient screen is a conservative text check, not a guarantee of safety.
 
 ## Requirements
 
@@ -71,3 +71,15 @@ Open `http://127.0.0.1:5173`. Docker data is stored in named volumes. The Ollama
 ## Exercise videos
 
 The exercise library includes external links for squat, deadlift, and bench press demonstrations from Starting Strength, plus row and push-up demonstrations from NASM. Videos require internet; the links do not run through the local coach. Training advice and generated exercise diagrams should be checked with a qualified trainer when technique is uncertain.
+
+## Wearable status
+
+The Garmin preview exchanges a personal key for a short-lived token, reads the user's daily summary, Body Battery, sleep and heart-rate data, and discards the key and token. It is for individual personal use; it does not automatically save readiness. The manual check-in and CSV import work without a wearable connection. Google Health API v4 requires Google OAuth credentials and may require restricted-scope app verification. Health Connect and HealthKit require native Android/iOS builds and user permission. These integrations have not been connected or tested with actual devices.
+
+## Review checklist for the remaining work
+
+- Add explicit user-opt-in encrypted offline writes and reliable sync after reconnect.
+- Integrate Google Health OAuth and native Health Connect/HealthKit with real devices and provider approvals.
+- Map Garmin preview fields to readiness after verifying actual response shapes and consent.
+- Run Ollama, Chroma, faster-whisper, Kokoro and ComfyUI against real local models; review model outputs for allergy and exercise safety.
+- Verify Docker startup and installable native wrappers on machines with Docker, Android Studio, and Xcode.

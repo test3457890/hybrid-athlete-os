@@ -31,3 +31,25 @@ def test_readiness_and_private_backup(tmp_path, monkeypatch):
     imported = c.post("/api/readiness/import-csv", headers=headers,
                       content=b"date,energy_1_to_10,rhr_7d\n2026-12-09,5,62\n")
     assert imported.json()["imported"] == 1
+
+
+def test_garmin_preview_requires_auth_and_does_not_persist_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATHLETE_DB_PATH", str(tmp_path / "garmin.db"))
+    monkeypatch.setenv("ATHLETE_JWT_SECRET", "test-secret-at-least-thirty-two-characters")
+    monkeypatch.setenv("ATHLETE_ADMIN_PASSWORD", "test admin password 123")
+    monkeypatch.setenv("ATHLETE_ADMIN_ALLERGENS", "example-allergen")
+    from app import main, seed, wearables
+    importlib.reload(main)
+    seed.seed()
+    c = TestClient(main.app)
+    body = {"api_key": "example-key-never-store", "date": "2026-12-06"}
+    assert c.post("/api/wearables/garmin/preview", json=body).status_code in (401, 403)
+    monkeypatch.setattr(wearables, "garmin_preview", lambda key, day: {"daily_summary": []})
+    token = c.post("/api/auth/login", json={
+        "username": "admin", "password": "test admin password 123"
+    }).json()["access_token"]
+    result = c.post("/api/wearables/garmin/preview", json=body,
+                    headers={"Authorization": f"Bearer {token}"})
+    assert result.json()["saved_to_readiness"] is False
+    assert len(c.get("/api/readiness", headers={"Authorization": f"Bearer {token}"}).json()) == 0
+    assert body["api_key"].encode() not in (tmp_path / "garmin.db").read_bytes()
