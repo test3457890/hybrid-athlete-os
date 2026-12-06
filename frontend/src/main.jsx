@@ -18,9 +18,11 @@ async function request(path, options = {}, token) {
   const body = await response.json()
   if (!response.ok) {
     const detail = body.detail
-    throw new Error(typeof detail === 'string' ? detail
+    const error = new Error(typeof detail === 'string' ? detail
       : Array.isArray(detail?.blocked_allergens) ? `Blocked allergens: ${detail.blocked_allergens.join(', ')}`
         : 'Request failed')
+    error.status = response.status
+    throw error
   }
   return body
 }

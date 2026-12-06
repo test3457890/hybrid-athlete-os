@@ -120,18 +120,24 @@ export default function OfflineJournal({ user, api }) {
     setMessage('')
     if (!api || !user) { setMessage('Sign in when the local server is available to sync.'); return }
     let count = 0
+    let rejected = 0
     try {
       for (const record of await records()) {
         if (record.username !== user.username.toLowerCase()) continue
         const entry = await decrypt(record, passphrase)
         const path = entry.kind === 'workout' ? '/api/workouts/offline'
           : entry.kind === 'food' ? '/api/nutrition/food' : '/api/readiness'
-        await api(path, { method: 'POST', body: JSON.stringify(entry.data || entry) })
+        try {
+          await api(path, { method: 'POST', body: JSON.stringify(entry.data || entry) })
+        } catch (error) {
+          if (error.status === 422) { rejected++; continue }
+          throw error
+        }
         await remove(record.id)
         count++
       }
-      setMessage(`Synced ${count} entry/entries. Refresh the workspace to see them.`)
-    } catch { setMessage(`Synced ${count}. Unlock failed or connection lost; remaining entries were kept.`) }
+      setMessage(`Synced ${count} entry/entries. ${rejected} rejected by validation or allergen checks and kept encrypted. Refresh to see synced entries.`)
+    } catch { setMessage(`Synced ${count}; ${rejected} rejected entries remain. Unlock failed or connection lost; remaining entries were kept.`) }
   }
 
   async function discard() {
