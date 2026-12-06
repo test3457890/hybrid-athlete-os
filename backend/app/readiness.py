@@ -3,7 +3,7 @@ import io
 import json
 from datetime import date
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -53,6 +53,35 @@ def mount(app, current_user):
             rows = db.execute("SELECT * FROM readiness_logs WHERE user_id=? ORDER BY date DESC,id DESC LIMIT 100",
                               (user["id"],)).fetchall()
         return [dict(row) for row in rows]
+
+    @app.post("/api/readiness/import-csv")
+    async def import_csv(request: Request, user=Depends(current_user)):
+        raw = await request.body()
+        if not raw or len(raw) > 200_000:
+            raise HTTPException(413, "CSV must be under 200 KB")
+        try:
+            text = raw.decode("utf-8-sig")
+            reader = csv.DictReader(io.StringIO(text))
+            required = {"date", "energy_1_to_10"}
+            if not reader.fieldnames or not required.issubset(reader.fieldnames):
+                raise ValueError("CSV requires date and energy_1_to_10 columns")
+            rows = list(reader)
+            if len(rows) > 500:
+                raise ValueError("CSV exceeds 500 rows")
+            entries = [CheckIn(date=row["date"], energy_1_to_10=row["energy_1_to_10"],
+                              rhr_7d=row.get("rhr_7d") or None,
+                              body_battery=row.get("body_battery") or None,
+                              sleep_score=row.get("sleep_score") or None) for row in rows]
+        except (UnicodeError, ValueError, TypeError, KeyError) as error:
+            raise HTTPException(422, f"Invalid CSV: {error}") from None
+        with connect() as db:
+            for item in entries:
+                db.execute("""INSERT INTO readiness_logs
+                   (user_id,date,source_provider,rhr_7d,body_battery,sleep_score,energy_1_to_10,activity_tags_json)
+                   VALUES(?,?,'csv',?,?,?,?,?)""",
+                   (user["id"], item.date.isoformat(), item.rhr_7d, item.body_battery,
+                    item.sleep_score, item.energy_1_to_10, "[]"))
+        return {"imported": len(entries)}
 
     @app.get("/api/export/backup")
     def backup(user=Depends(current_user)):

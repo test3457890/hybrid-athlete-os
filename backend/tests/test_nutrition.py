@@ -1,9 +1,12 @@
 import importlib
 
 from fastapi.testclient import TestClient
+from app.nutrition import allergen_flags
 
 
 def test_allergen_isolation_and_fueling(tmp_path, monkeypatch):
+    assert allergen_flags("coconut milk, eggs", ["dairy", "tree nuts"]) == []
+    assert allergen_flags("coconut milk, whey", ["dairy"]) == ["dairy"]
     monkeypatch.setenv("ATHLETE_DB_PATH", str(tmp_path / "test.sqlite"))
     monkeypatch.setenv("ATHLETE_JWT_SECRET", "test-secret-at-least-thirty-two-characters")
     monkeypatch.setenv("ATHLETE_ADMIN_PASSWORD", "admin test password 123")
