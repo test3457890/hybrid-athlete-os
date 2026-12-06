@@ -1,4 +1,6 @@
 import importlib
+import base64
+import json
 
 from fastapi.testclient import TestClient
 
@@ -26,3 +28,16 @@ def test_generated_image_is_account_private(tmp_path, monkeypatch):
     (path / f"{image_id}.png").write_bytes(b"\x89PNG\r\n\x1a\nprivate")
     assert client.get(f"/api/visuals/{image_id}", headers=ah).status_code == 200
     assert client.get(f"/api/visuals/{image_id}", headers=fh).status_code == 404
+    from app import media
+    picture = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 20).decode()
+    monkeypatch.setattr(media, "ollama", lambda path, body: {"message": {"content": '[]'}})
+    response = client.post("/api/nutrition/photo-scan", json={"image_base64": picture}, headers=ah)
+    assert response.status_code == 503
+    with media.connect() as db:
+        assert db.execute("SELECT COUNT(*) FROM photo_food_scans").fetchone()[0] == 0
+    monkeypatch.setattr(media, "ollama", lambda path, body: {"message": {"content": json.dumps({
+        "items": ["white rice"], "calories_min": 150, "calories_max": 250,
+        "fluid_ml": 0, "protein_g": 3, "carbs_g": 40, "fat_g": 0,
+    })}})
+    response = client.post("/api/nutrition/photo-scan", json={"image_base64": picture}, headers=ah)
+    assert response.status_code == 200 and response.json()["requires_label_check"] is True

@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import json
+import math
 import os
 import time
 import urllib.error
@@ -71,7 +72,21 @@ def mount(app, current_user):
         })
         try:
             parsed = json.loads(result["message"]["content"])
-            names = [str(name)[:100] for name in parsed.get("items", [])][:30]
+            if not isinstance(parsed, dict) or not isinstance(parsed.get("items"), list):
+                raise ValueError("Expected a food estimate object")
+            if len(parsed["items"]) > 30 or any(not isinstance(name, str) or len(name) > 100 for name in parsed["items"]):
+                raise ValueError("Invalid food item list")
+            for field, maximum in (("calories_min", 10000), ("calories_max", 10000),
+                                   ("fluid_ml", 10000), ("protein_g", 1000),
+                                   ("carbs_g", 1000), ("fat_g", 1000)):
+                value = parsed.get(field)
+                if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or
+                                          not math.isfinite(value) or value < 0 or value > maximum):
+                    raise ValueError("Invalid estimated nutrition")
+            if (parsed.get("calories_min") is not None and parsed.get("calories_max") is not None and
+                    parsed["calories_min"] > parsed["calories_max"]):
+                raise ValueError("Invalid calorie range")
+            names = parsed["items"]
         except (KeyError, TypeError, ValueError):
             raise HTTPException(503, "Vision model did not return valid food JSON") from None
         with connect() as db:
