@@ -53,3 +53,25 @@ def test_garmin_preview_requires_auth_and_does_not_persist_key(tmp_path, monkeyp
     assert result.json()["saved_to_readiness"] is False
     assert len(c.get("/api/readiness", headers={"Authorization": f"Bearer {token}"}).json()) == 0
     assert body["api_key"].encode() not in (tmp_path / "garmin.db").read_bytes()
+
+
+def test_offline_replay_does_not_duplicate_checkin(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATHLETE_DB_PATH", str(tmp_path / "offline.db"))
+    monkeypatch.setenv("ATHLETE_JWT_SECRET", "test-secret-at-least-thirty-two-characters")
+    monkeypatch.setenv("ATHLETE_ADMIN_PASSWORD", "test admin password 123")
+    monkeypatch.setenv("ATHLETE_ADMIN_ALLERGENS", "example-allergen")
+    from app import main, seed
+    importlib.reload(main)
+    seed.seed()
+    c = TestClient(main.app)
+    token = c.post("/api/auth/login", json={"username": "admin",
+                        "password": "test admin password 123"}).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    entry = {"date": "2026-12-06", "energy_1_to_10": 6,
+             "client_entry_id": "offline-test-entry-001"}
+    first = c.post("/api/readiness", headers=headers, json=entry)
+    replay = c.post("/api/readiness", headers=headers, json=entry)
+    assert first.status_code == replay.status_code == 201
+    assert first.json()["id"] == replay.json()["id"]
+    assert replay.json()["duplicate"] is True
+    assert len(c.get("/api/readiness", headers=headers).json()) == 1

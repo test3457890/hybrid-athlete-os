@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import Workspace from './Workspace.jsx'
+import OfflineJournal from './OfflineJournal.jsx'
 import './style.css'
 
 async function request(path, options = {}, token) {
@@ -81,7 +82,8 @@ function App() {
       </div>
     </header>
     <main className="mx-auto max-w-6xl px-6 pb-24 pt-16 md:px-12">
-      {!user ? <div className="grid gap-12 md:grid-cols-[1.15fr_0.85fr] md:items-center">
+      {!user ? <>
+      <div className="grid gap-12 md:grid-cols-[1.15fr_0.85fr] md:items-center">
         <div>
           <div className="mb-6 inline-flex rounded-full border border-[#6b5535] bg-[#30291f] px-4 py-2 text-xs font-semibold tracking-[.18em] text-[#efbd71]">PHASE 1 · LOCAL FOUNDATION</div>
           <h1 className="max-w-xl text-5xl font-semibold leading-[1.08] tracking-tight md:text-7xl">Train with<br/><span className="text-[#e5a74c]">intention.</span></h1>
@@ -110,7 +112,9 @@ function App() {
             <button disabled={busy} className="w-full rounded-xl bg-[#e5a74c] px-5 py-4 font-semibold text-[#201a11] transition hover:bg-[#f3ba67] disabled:opacity-50">{busy ? 'Working…' : tab === 'login' ? 'Sign in' : 'Create account'}</button>
           </form>
         </section>
-      </div> : <>
+      </div>
+      <OfflineJournal />
+      </> : <>
         <div className="mb-12">
           <p className="mb-3 text-sm font-semibold uppercase tracking-[.2em] text-[#e5a74c]">Your workspace</p>
           <h1 className="text-4xl font-semibold md:text-5xl">Welcome, {user.username}.</h1>
@@ -125,6 +129,7 @@ function App() {
           </section>)}
         </div>
         <Workspace api={(path, options) => request(path, options, token)} user={user} />
+        <OfflineJournal user={user} api={(path, options) => request(path, options, token)} />
         {user.role === 'admin' && <section className="mt-8 rounded-2xl border border-[#64523a] bg-[#29261f] p-7">
           <h2 className="text-xl font-semibold">Invite a training partner</h2>
           <p className="mt-2 text-sm text-[#bcb4a5]">Generate a single-use code and share it privately.</p>
