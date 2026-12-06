@@ -74,6 +74,10 @@ export default function Workspace({ api, user }) {
   }
   useEffect(() => { refresh() }, [])
   useEffect(() => {
+    window.addEventListener('athlete-offline-synced', refresh)
+    return () => window.removeEventListener('athlete-offline-synced', refresh)
+  }, [])
+  useEffect(() => {
     if (!seconds) return
     const id = setInterval(() => setSeconds(s => Math.max(0, s - 1)), 1000)
     return () => clearInterval(id)

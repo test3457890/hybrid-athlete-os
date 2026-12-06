@@ -142,7 +142,8 @@ export default function OfflineJournal({ user, api }) {
         await remove(record.id)
         count++
       }
-      setMessage(`Synced ${count} entry/entries. ${rejected} rejected by validation or allergen checks and kept encrypted. Refresh to see synced entries.`)
+      if (count) window.dispatchEvent(new Event('athlete-offline-synced'))
+      setMessage(`Synced ${count} entry/entries. ${rejected} rejected by validation or allergen checks and kept encrypted.`)
     } catch { setMessage(`Synced ${count}; ${rejected} rejected entries remain. Unlock failed or connection lost; remaining entries were kept.`) }
   }
 
