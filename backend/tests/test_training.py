@@ -42,5 +42,24 @@ def test_workout_diff_and_friend_isolation(tmp_path, monkeypatch):
     feed = c.get(f"/api/squads/{squad['id']}/feed", headers=mh).json()
     assert len(feed) == 2
     assert set(feed[0]) == {"username", "date", "split_type"}
+    event = c.post(f"/api/squads/{squad['id']}/events", headers=ah, json={
+        "title": "Weekend hike", "event_date": "2026-12-07", "event_type": "hike",
+    })
+    assert event.status_code == 201
+    assert c.get(f"/api/squads/{squad['id']}/events", headers=mh).json()[0]["title"] == "Weekend hike"
+    assert c.get(f"/api/squads/{squad['id']}/leaderboard", headers=mh).json()[0]["username"] == "admin"
+    from app import coach
+    system_prompts = []
+
+    def fake_model(path, payload):
+        system_prompts.append(payload["messages"][0]["content"])
+        return {"message": {"content": "Generated group session"}}
+
+    monkeypatch.setattr(coach, "ollama", fake_model)
+    group = c.post(f"/api/squads/{squad['id']}/coach", headers=mh,
+                   json={"goal": "Plan a group hike"}).json()
+    assert group["source"] == "generated_by_local_model"
+    assert "body_battery" not in system_prompts[0]
+    assert '"name": "member"' not in system_prompts[0]  # this member did not opt in
     assert c.post("/api/workouts", json={"date": "2026-12-06", "split_type": "upper",
                                           "squad_id": 99999}, headers=mh).status_code == 403

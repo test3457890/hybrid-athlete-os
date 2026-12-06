@@ -161,6 +161,23 @@ def mount(app, current_user):
                               (user["id"],)).fetchall()
         return [{**dict(row), "timeline": json.loads(row["timeline_json"])} for row in rows]
 
+    @app.get("/api/squads/{squad_id}/fueling")
+    def group_plans(squad_id: int, user=Depends(current_user)):
+        with connect() as db:
+            if not db.execute("SELECT 1 FROM squad_members WHERE squad_id=? AND user_id=?",
+                              (squad_id, user["id"])).fetchone():
+                raise HTTPException(404, "Squad not found")
+            rows = db.execute(
+                """SELECT p.id,p.event_date,p.event_type,p.duration_mins,p.is_ruck,p.timeline_json,
+                          u.username AS created_by
+                   FROM event_fueling_plans p JOIN users u ON u.id=p.user_id
+                   WHERE p.squad_id=? ORDER BY p.event_date DESC,p.id DESC""", (squad_id,),
+            ).fetchall()
+        return [{"id": row["id"], "event_date": row["event_date"], "event_type": row["event_type"],
+                 "duration_mins": row["duration_mins"], "is_ruck": bool(row["is_ruck"]),
+                 "created_by": row["created_by"], "timeline": json.loads(row["timeline_json"])}
+                for row in rows]
+
     @app.get("/api/nutrition/week")
     def week(user=Depends(current_user)):
         with connect() as db:
