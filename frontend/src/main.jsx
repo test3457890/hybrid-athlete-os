@@ -90,9 +90,9 @@ function App() {
       {!user ? <>
       <div className="grid gap-12 md:grid-cols-[1.15fr_0.85fr] md:items-center">
         <div>
-          <div className="mb-6 inline-flex rounded-full border border-[#6b5535] bg-[#30291f] px-4 py-2 text-xs font-semibold tracking-[.18em] text-[#efbd71]">PHASE 1 · LOCAL FOUNDATION</div>
+          <div className="mb-6 inline-flex rounded-full border border-[#6b5535] bg-[#30291f] px-4 py-2 text-xs font-semibold tracking-[.18em] text-[#efbd71]">LOCAL TRAINING WORKSPACE</div>
           <h1 className="max-w-xl text-5xl font-semibold leading-[1.08] tracking-tight md:text-7xl">Train with<br/><span className="text-[#e5a74c]">intention.</span></h1>
-          <p className="mt-8 max-w-lg text-lg leading-8 text-[#bcb4a5]">Your training home base. Sign in to start setting up your private workspace. Workouts, nutrition, and readiness arrive in the next phases.</p>
+          <p className="mt-8 max-w-lg text-lg leading-8 text-[#bcb4a5]">Your training home base. Sign in for workouts, allergy-aware nutrition, readiness check-ins, and a local coach.</p>
           <div className="mt-10 flex flex-wrap gap-3 text-sm text-[#d5cbb9]">
             <span className="rounded-lg border border-[#3c392f] px-4 py-2">Local SQLite data</span>
             <span className="rounded-lg border border-[#3c392f] px-4 py-2">Private accounts</span>
