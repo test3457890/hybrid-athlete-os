@@ -1,0 +1,131 @@
+import { useState } from 'react'
+
+const DATABASE = 'athlete-offline-v1'
+const STORE = 'checkins'
+const encode = new TextEncoder()
+const decode = new TextDecoder()
+
+function openStore() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DATABASE, 1)
+    request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: 'id', autoIncrement: true })
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+}
+
+async function records() {
+  const db = await openStore()
+  try {
+    return await new Promise((resolve, reject) => {
+      const request = db.transaction(STORE, 'readonly').objectStore(STORE).getAll()
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+  } finally { db.close() }
+}
+
+async function add(record) {
+  const db = await openStore()
+  try {
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE, 'readwrite')
+      transaction.objectStore(STORE).add(record)
+      transaction.oncomplete = resolve
+      transaction.onerror = () => reject(transaction.error)
+    })
+  } finally { db.close() }
+}
+
+async function remove(id) {
+  const db = await openStore()
+  try {
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE, 'readwrite')
+      transaction.objectStore(STORE).delete(id)
+      transaction.oncomplete = resolve
+      transaction.onerror = () => reject(transaction.error)
+    })
+  } finally { db.close() }
+}
+
+async function derive(passphrase, salt) {
+  const base = await crypto.subtle.importKey('raw', encode.encode(passphrase), 'PBKDF2', false, ['deriveKey'])
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' },
+    base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+}
+
+function bytesToArray(bytes) { return Array.from(bytes) }
+
+async function encrypt(value, passphrase) {
+  const salt = crypto.getRandomValues(new Uint8Array(16))
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const key = await derive(passphrase, salt)
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encode.encode(JSON.stringify(value)))
+  return { salt: bytesToArray(salt), iv: bytesToArray(iv),
+    ciphertext: bytesToArray(new Uint8Array(ciphertext)) }
+}
+
+async function decrypt(record, passphrase) {
+  const key = await derive(passphrase, new Uint8Array(record.salt))
+  const bytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(record.iv) },
+    key, new Uint8Array(record.ciphertext))
+  return JSON.parse(decode.decode(bytes))
+}
+
+export default function OfflineJournal({ user, api }) {
+  const [username, setUsername] = useState(user?.username || '')
+  const [passphrase, setPassphrase] = useState('')
+  const [energy, setEnergy] = useState('5')
+  const [message, setMessage] = useState('')
+  const [allowStorage, setAllowStorage] = useState(false)
+  const localDate = () => {
+    const d = new Date()
+    return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
+  }
+
+  async function save(event) {
+    event.preventDefault()
+    setMessage('')
+    if (!allowStorage) { setMessage('Choose the encrypted storage option first.'); return }
+    if (!crypto?.subtle) { setMessage('Encrypted storage requires localhost or HTTPS.'); return }
+    try {
+      const safeName = user?.username || username.trim()
+      if (!safeName || passphrase.length < 12) throw new Error('Enter your username and a passphrase of at least 12 characters.')
+      const payload = await encrypt({ date: localDate(), energy_1_to_10: Number(energy),
+        client_entry_id: crypto.randomUUID() }, passphrase)
+      await add({ username: safeName.toLowerCase(), ...payload })
+      setMessage('Encrypted check-in saved on this device. Sign in and sync when back online.')
+    } catch (error) { setMessage(error.message) }
+  }
+
+  async function sync() {
+    setMessage('')
+    if (!api || !user) { setMessage('Sign in when the local server is available to sync.'); return }
+    let count = 0
+    try {
+      for (const record of await records()) {
+        if (record.username !== user.username.toLowerCase()) continue
+        const entry = await decrypt(record, passphrase)
+        await api('/api/readiness', { method: 'POST', body: JSON.stringify(entry) })
+        await remove(record.id)
+        count++
+      }
+      setMessage(`Synced ${count} check-in(s). Refresh readiness to see them.`)
+    } catch { setMessage(`Synced ${count}. Unlock failed or connection lost; remaining entries were kept.`) }
+  }
+
+  return <section className="box mt-8 max-w-xl" aria-label="Offline check-in">
+    <h2 className="text-xl font-semibold">Encrypted offline check-in</h2>
+    <p className="mt-2 text-sm text-[#bcb4a5]">Opt in to save an energy check-in on this device. Keep your passphrase: it cannot be recovered, and clearing browser data deletes the queue. No account token is stored here.</p>
+    <form onSubmit={save} className="mt-5 space-y-4">
+      {!user && <label className="block text-sm">Account username<input className="field" value={username} onChange={e => setUsername(e.target.value)} required /></label>}
+      <label className="block text-sm">Private offline passphrase<input className="field" type="password" minLength="12" value={passphrase} onChange={e => setPassphrase(e.target.value)} autoComplete="off" required /></label>
+      <label className="block text-sm">Energy (1–10)<input className="field" type="number" min="1" max="10" value={energy} onChange={e => setEnergy(e.target.value)} required /></label>
+      <label className="block text-sm"><input type="checkbox" className="mr-2" checked={allowStorage} onChange={e => setAllowStorage(e.target.checked)} />Store this entry encrypted on this device</label>
+      <button className="btn">Save encrypted entry</button>
+    </form>
+    {user && <button className="mt-4 rounded-xl border border-[#e5a74c] px-4 py-3 text-sm" onClick={sync}>Unlock and sync queued check-ins</button>}
+    {message && <p className="mt-4 text-sm text-[#e5a74c]" role="status">{message}</p>}
+  </section>
+}

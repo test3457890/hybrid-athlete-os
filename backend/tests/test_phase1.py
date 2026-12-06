@@ -47,6 +47,10 @@ def test_registration_and_roles(phase1):
     assert member.status_code == 201
     member_headers = {"Authorization": f"Bearer {member.json()['access_token']}"}
     assert client.post("/api/auth/invites", headers=member_headers).status_code == 403
+    assert client.get("/api/profile", headers=member_headers).json()["blocked_allergens"] == ["sesame"]
+    assert client.put("/api/profile/allergens", headers=headers, json={
+        "blocked_allergens": ["example"], "confirm": True
+    }).status_code == 403
     assert client.post("/api/auth/register", json={**registration, "username": "other"}).status_code == 400
     assert client.get("/api/auth/me", headers={"Authorization": "Bearer invalid"}).status_code == 401
     with sqlite3.connect(path) as db:

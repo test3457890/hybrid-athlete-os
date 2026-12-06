@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 import secrets
 import sqlite3
@@ -25,6 +26,11 @@ class Credentials(BaseModel):
 class Registration(Credentials):
     invite_code: str
     blocked_allergens: list[str] = Field(default_factory=list)
+
+
+class AllergenUpdate(BaseModel):
+    blocked_allergens: list[str] = Field(min_length=1, max_length=30)
+    confirm: bool
 
 
 def public_user(row):
@@ -80,6 +86,30 @@ def create_app():
     def me(user=Depends(current_user)):
         return user
 
+    @app.get("/api/profile")
+    def profile(user=Depends(current_user)):
+        with connect() as db:
+            row = db.execute("""SELECT username,role,active_mode,blocked_allergens_json,
+                                 daily_calorie_target,daily_protein_target FROM users WHERE id=?""",
+                             (user["id"],)).fetchone()
+        result = dict(row)
+        result["blocked_allergens"] = json.loads(result.pop("blocked_allergens_json"))
+        return result
+
+    @app.put("/api/profile/allergens")
+    def update_allergens(item: AllergenUpdate, user=Depends(current_user)):
+        if user["role"] == "admin":
+            raise HTTPException(403, "Admin allergen shield is immutable")
+        if not item.confirm:
+            raise HTTPException(422, "Confirm the new blocked allergen list")
+        allergens = sorted({value.strip().lower() for value in item.blocked_allergens if value.strip()})
+        if not allergens or any(len(value) > 80 for value in allergens):
+            raise HTTPException(422, "Invalid allergen list")
+        with connect() as db:
+            db.execute("UPDATE users SET blocked_allergens_json=? WHERE id=?",
+                       (json.dumps(allergens), user["id"]))
+        return {"blocked_allergens": allergens}
+
     @app.post("/api/auth/invites", status_code=201)
     def create_invite(user=Depends(admin)):
         code = secrets.token_urlsafe(24)
@@ -95,7 +125,6 @@ def create_app():
         allergens = sorted({item.strip().lower() for item in registration.blocked_allergens if item.strip()})
         if any(len(item) > 80 for item in allergens) or len(allergens) > 30:
             raise HTTPException(422, "Invalid allergen list")
-        import json
         with connect() as db:
             db.execute("BEGIN IMMEDIATE")
             invite = db.execute("SELECT used_by_user_id FROM registration_invites WHERE code_hash=?",

@@ -38,6 +38,8 @@ export default function Workspace({ api, user }) {
   const [proteinTarget, setProteinTarget] = useState('')
   const [garminKey, setGarminKey] = useState('')
   const [garminData, setGarminData] = useState(null)
+  const [profile, setProfile] = useState(null)
+  const [allergenText, setAllergenText] = useState('')
   const [energy, setEnergy] = useState('5')
   const [battery, setBattery] = useState('')
   const [rhr, setRhr] = useState('')
@@ -51,12 +53,13 @@ export default function Workspace({ api, user }) {
 
   async function refresh() {
     try {
-      const [e, v, w, s, f, r, t, p] = await Promise.all([
+      const [e, v, w, s, f, r, t, p, own] = await Promise.all([
         api('/api/exercises'), api('/api/training/videos'), api('/api/workouts'),
         api('/api/squads'), api('/api/nutrition/food'), api('/api/readiness'), api('/api/training/templates'),
-        api('/api/nutrition/presets'),
+        api('/api/nutrition/presets'), api('/api/profile'),
       ])
       setExercises(e); setVideos(v); setWorkouts(w); setSquads(s); setFood(f); setReadiness(r); setTemplates(t); setPresets(p)
+      setProfile(own)
       if (!selectedExercise && e.length) setSelectedExercise(String(e[0].id))
     } catch (error) { setMessage(error.message) }
   }
@@ -119,7 +122,7 @@ export default function Workspace({ api, user }) {
   }
   return <div className="mt-12">
     <nav aria-label="Workspace sections" className="mb-8 flex flex-wrap gap-2">
-      {['training', 'nutrition', 'squads', 'readiness', 'coach'].map(name =>
+      {['training', 'nutrition', 'squads', 'readiness', 'coach', 'settings'].map(name =>
         <button key={name} onClick={() => setSection(name)}
           className={`rounded-xl px-5 py-3 text-sm font-semibold capitalize ${section === name ? 'bg-[#e5a74c] text-[#201a11]' : 'border border-[#504a3e] text-[#d5cbb9]'}`}>{name}</button>)}
     </nav>
@@ -368,6 +371,20 @@ export default function Workspace({ api, user }) {
           player.onended = () => URL.revokeObjectURL(url)
           await player.play()
         })}>Speak answer locally</button>}
+    </section>}
+    {section === 'settings' && <section className="box max-w-2xl">
+      <h2 className="text-2xl font-semibold">Account settings</h2>
+      <p className="mt-3 text-sm text-[#bcb4a5]">Your blocked allergens: {profile?.blocked_allergens?.join(', ') || 'None listed'}</p>
+      {user.role === 'member' && <>
+        <p className="mt-6 text-sm text-[#bcb4a5]">Replace your blocked allergen list. This changes future checks; review it carefully.</p>
+        <label className="mt-4 block text-sm">Complete new list (comma separated)<input className="field" value={allergenText} onChange={e => setAllergenText(e.target.value)} /></label>
+        <button className="btn mt-4" onClick={() => action(() => api('/api/profile/allergens', {
+          method: 'PUT', body: JSON.stringify({
+            blocked_allergens: allergenText.split(',').map(s => s.trim()).filter(Boolean), confirm: true,
+          }),
+        }))}>Replace blocked allergens</button>
+      </>}
+      <p className="mt-7 text-sm text-[#bcb4a5]">Your private records can be downloaded from the Readiness tab. Generated images and food photos remain on the local server until you delete them.</p>
     </section>}
   </div>
 }

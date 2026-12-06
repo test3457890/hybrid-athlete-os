@@ -17,6 +17,8 @@ class CheckIn(BaseModel):
     sleep_score: int | None = Field(default=None, ge=0, le=100)
     energy_1_to_10: int = Field(ge=1, le=10)
     activity_tags: list[str] = Field(default_factory=list, max_length=10)
+    client_entry_id: str | None = Field(default=None, min_length=16, max_length=80,
+                                        pattern=r"^[a-zA-Z0-9-]+$")
 
 
 def recovery_alert(body_battery, rhr, baseline):
@@ -32,17 +34,23 @@ def mount(app, current_user):
     @app.post("/api/readiness", status_code=201)
     def add_checkin(item: CheckIn, user=Depends(current_user)):
         with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if item.client_entry_id:
+                existing = db.execute("SELECT id FROM readiness_logs WHERE user_id=? AND client_entry_id=?",
+                                      (user["id"], item.client_entry_id)).fetchone()
+                if existing:
+                    return {"id": existing["id"], "duplicate": True, "alert_reasons": []}
             prior = db.execute("""SELECT rhr_7d FROM readiness_logs WHERE user_id=? AND date>=date(?,'-14 days')
                                    AND date<? AND rhr_7d IS NOT NULL ORDER BY date DESC LIMIT 14""",
                                (user["id"], item.date.isoformat(), item.date.isoformat())).fetchall()
             baseline = sum(row[0] for row in prior) / len(prior) if len(prior) >= 7 else None
             reasons = recovery_alert(item.body_battery, item.rhr_7d, baseline)
             checkin_id = db.execute("""INSERT INTO readiness_logs
-                (user_id,date,source_provider,rhr_7d,body_battery,sleep_score,energy_1_to_10,activity_tags_json,alert_status)
-                VALUES(?,?,'manual',?,?,?,?,?,?)""",
+                (user_id,date,source_provider,rhr_7d,body_battery,sleep_score,energy_1_to_10,activity_tags_json,alert_status,client_entry_id)
+                VALUES(?,?,'manual',?,?,?,?,?,?,?)""",
                 (user["id"], item.date.isoformat(), item.rhr_7d, item.body_battery,
                  item.sleep_score, item.energy_1_to_10, json.dumps(item.activity_tags),
-                 "recovery" if reasons else "normal")).lastrowid
+                 "recovery" if reasons else "normal", item.client_entry_id)).lastrowid
             db.execute("INSERT OR IGNORE INTO memory_entries(user_id,source_type,source_id,text) VALUES(?,?,?,?)",
                        (user["id"], "readiness", checkin_id, f"Readiness {item.date}: energy {item.energy_1_to_10}"))
         return {"id": checkin_id, "alert_reasons": reasons, "rhr_baseline_14d": baseline}

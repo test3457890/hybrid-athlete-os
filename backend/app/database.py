@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS readiness_logs (
  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), date TEXT NOT NULL,
  source_provider TEXT, device_model TEXT, rhr_7d REAL, body_battery INTEGER,
  sleep_score INTEGER, active_calories INTEGER, energy_1_to_10 INTEGER,
- activity_tags_json TEXT, alert_status TEXT
+ activity_tags_json TEXT, alert_status TEXT, client_entry_id TEXT
 );
 CREATE TABLE IF NOT EXISTS event_fueling_plans (
  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
@@ -121,7 +121,9 @@ def initialize():
         for table, column, definition in [
             ("exercises", "video_url", "TEXT"),
             ("workout_sessions", "completed_at", "TEXT"),
+            ("readiness_logs", "client_entry_id", "TEXT"),
         ]:
             existing = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
             if column not in existing:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS readiness_client_id ON readiness_logs(user_id,client_entry_id)")
