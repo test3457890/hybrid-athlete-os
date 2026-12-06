@@ -58,6 +58,14 @@ export default function Workspace({ api, user }) {
   const [answer, setAnswer] = useState('')
   const [recording, setRecording] = useState(false)
   const [scan, setScan] = useState(null)
+  const [reviewMeal, setReviewMeal] = useState('')
+  const [reviewIngredients, setReviewIngredients] = useState('')
+  const [reviewCalories, setReviewCalories] = useState('')
+  const [reviewFluid, setReviewFluid] = useState('')
+  const [reviewProtein, setReviewProtein] = useState('')
+  const [reviewCarbs, setReviewCarbs] = useState('')
+  const [reviewFat, setReviewFat] = useState('')
+  const [reviewedLabel, setReviewedLabel] = useState(false)
   const [generated, setGenerated] = useState(null)
 
   async function refresh() {
@@ -105,6 +113,8 @@ export default function Workspace({ api, user }) {
     const file = event.target.files?.[0]
     if (!file) return
     if (file.size > 8_000_000) { setMessage('Image must be under 8 MB.'); return }
+    setScan(null)
+    setReviewedLabel(false)
     await action(async () => {
       const image_base64 = await new Promise((resolve, reject) => {
         const reader = new FileReader()
@@ -259,7 +269,32 @@ export default function Workspace({ api, user }) {
         {scan && <div className="mt-4 rounded-xl bg-[#171715] p-4 text-sm">
           <p>Model suggests: {scan.items.join(', ') || 'Unknown'}.</p>
           <p>Estimated calories: {scan.estimated.calories_min ?? '?'}–{scan.estimated.calories_max ?? '?'}.</p>
-          <p className="text-[#e5a74c]">Allergens unverified. Check the full label before logging.</p>
+          <p>Estimated fluid: {scan.estimated.fluid_ml ?? '?'} ml {Number.isFinite(Number(scan.estimated.fluid_ml)) && scan.estimated.fluid_ml != null ? `(${(Number(scan.estimated.fluid_ml) / 29.5735).toFixed(1)} fl oz)` : ''} · Protein {scan.estimated.protein_g ?? '?'} g · Carbs {scan.estimated.carbs_g ?? '?'} g · Fat {scan.estimated.fat_g ?? '?'} g.</p>
+          <p className="mt-2 text-[#e5a74c]">Generated estimate only. Ingredients, allergens, calories, and macros are unverified. Enter the values you can verify from the package or recipe before logging.</p>
+          <form className="mt-4 space-y-3" onSubmit={e => { e.preventDefault(); action(async () => {
+            if (!reviewedLabel) throw new Error('Check the complete label and cross-contact risk before saving.')
+            await api('/api/nutrition/food', { method: 'POST', body: JSON.stringify({
+              date: day(), meal_name: reviewMeal, ingredients: reviewIngredients,
+              calories: Number(reviewCalories), fluid_ml: Number(reviewFluid || 0),
+              protein_g: Number(reviewProtein || 0), carbs_g: Number(reviewCarbs || 0), fat_g: Number(reviewFat || 0),
+              label_checked: true,
+            }) })
+            setScan(null)
+            setReviewMeal(''); setReviewIngredients(''); setReviewCalories(''); setReviewFluid('')
+            setReviewProtein(''); setReviewCarbs(''); setReviewFat(''); setReviewedLabel(false)
+          }) }}>
+            <label className="block">Reviewed meal name<input className="field" required value={reviewMeal} onChange={e => setReviewMeal(e.target.value)} /></label>
+            <label className="block">Full verified ingredients<input className="field" required value={reviewIngredients} onChange={e => setReviewIngredients(e.target.value)} /></label>
+            <label className="block">Verified calories<input className="field" type="number" min="0" required value={reviewCalories} onChange={e => setReviewCalories(e.target.value)} /></label>
+            <label className="block">Verified fluid (ml, optional)<input className="field" type="number" min="0" value={reviewFluid} onChange={e => setReviewFluid(e.target.value)} /></label>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label>Verified protein (g)<input className="field" type="number" min="0" value={reviewProtein} onChange={e => setReviewProtein(e.target.value)} /></label>
+              <label>Verified carbs (g)<input className="field" type="number" min="0" value={reviewCarbs} onChange={e => setReviewCarbs(e.target.value)} /></label>
+              <label>Verified fat (g)<input className="field" type="number" min="0" value={reviewFat} onChange={e => setReviewFat(e.target.value)} /></label>
+            </div>
+            <label className="block"><input type="checkbox" className="mr-2" checked={reviewedLabel} onChange={e => setReviewedLabel(e.target.checked)} />I checked the full ingredient label and cross-contact risks</label>
+            <button className="btn">Save reviewed meal</button>
+          </form>
         </div>}
       </section>
       <section className="box">
