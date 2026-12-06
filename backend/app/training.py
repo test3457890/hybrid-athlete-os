@@ -37,6 +37,8 @@ VIDEOS = {
     "Chest/Bench Press": ("Learning to Bench Press", "Starting Strength", "https://www.youtube.com/watch?v=rxD321l2svE"),
     "Row": ("Seated Machine Row: Close Grip", "NASM", "https://www.youtube.com/watch?v=k0cTJCfxa0Y"),
     "Push-Up": ("How to do a Push-Up", "NASM", "https://www.youtube.com/watch?v=WDIpL0pjun0"),
+    "Seated Leg Press": ("How to do a Leg Press", "NASM", "https://www.youtube.com/watch?v=cDGOn-yfKJA"),
+    "Seated Leg Curl": ("How to do a Seated Leg Curl", "NASM", "https://www.youtube.com/watch?v=G5iP_YcDQdE"),
 }
 
 
