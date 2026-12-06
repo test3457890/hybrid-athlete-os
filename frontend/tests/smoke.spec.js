@@ -15,7 +15,7 @@ test('sign in, log a workout, and reject an unverified meal', async ({ page }) =
   await page.getByRole('button', { name: 'Complete workout' }).click()
   await expect(page.getByText('Ups and downs')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Nutrition', exact: true }).click()
+  await page.getByRole('button', { name: 'nutrition', exact: true }).click()
   await page.getByLabel('Meal name').fill('Test meal')
   await page.getByLabel('Full ingredients').fill('example-allergen')
   await page.getByLabel('Calories from label').fill('300')
