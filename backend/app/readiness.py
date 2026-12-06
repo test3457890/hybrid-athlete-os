@@ -1,13 +1,14 @@
 import csv
 import io
 import json
+import zipfile
 from datetime import date
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from .database import connect
+from .database import connect, database_path
 
 
 class CheckIn(BaseModel):
@@ -129,3 +130,27 @@ def mount(app, current_user):
         output.seek(0)
         return StreamingResponse(iter([output.getvalue()]), media_type="text/csv",
                                  headers={"Content-Disposition": "attachment; filename=workouts.csv"})
+
+    @app.get("/api/export/archive.zip")
+    def archive(user=Depends(current_user)):
+        output = io.BytesIO()
+        backup_data = backup(user)
+        root = database_path().parent
+        folders = [root / "photos" / str(user["id"]), root / "generated_images" / str(user["id"])]
+        with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive_file:
+            archive_file.writestr("backup.json", json.dumps(backup_data, indent=2))
+            total = 0
+            for folder in folders:
+                if not folder.exists():
+                    continue
+                for image in folder.glob("*"):
+                    if not image.is_file() or image.suffix.lower() not in (".png", ".jpg", ".jpeg"):
+                        continue
+                    size = image.stat().st_size
+                    total += size
+                    if total > 50_000_000:
+                        raise HTTPException(413, "Image archive exceeds 50 MB; back up large images separately")
+                    archive_file.write(image, arcname=f"{folder.parent.name}/{image.name}")
+        output.seek(0)
+        return StreamingResponse(output, media_type="application/zip",
+                                 headers={"Content-Disposition": "attachment; filename=athlete-archive.zip"})

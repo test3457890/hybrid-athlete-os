@@ -1,4 +1,6 @@
 import importlib
+import io
+import zipfile
 
 from fastapi.testclient import TestClient
 
@@ -28,6 +30,17 @@ def test_readiness_and_private_backup(tmp_path, monkeypatch):
     assert "password_hash" not in backup["data"]["users"][0]
     assert len(backup["data"]["readiness_logs"]) == 8
     assert c.get("/api/export/backup").status_code in (401, 403)
+    my_images = tmp_path / "photos" / str(backup["data"]["users"][0]["id"])
+    my_images.mkdir(parents=True)
+    (my_images / "mine.png").write_bytes(b"example image bytes")
+    other_images = tmp_path / "photos" / "9999"
+    other_images.mkdir()
+    (other_images / "private.png").write_bytes(b"another account")
+    archive_response = c.get("/api/export/archive.zip", headers=headers)
+    with zipfile.ZipFile(io.BytesIO(archive_response.content)) as archive:
+        assert "backup.json" in archive.namelist()
+        assert "photos/mine.png" in archive.namelist()
+        assert "photos/private.png" not in archive.namelist()
     imported = c.post("/api/readiness/import-csv", headers=headers,
                       content=b"date,energy_1_to_10,rhr_7d\n2026-12-09,5,62\n")
     assert imported.json()["imported"] == 1

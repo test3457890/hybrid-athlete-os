@@ -47,6 +47,8 @@ curl http://127.0.0.1:8000/api/health
 
 The seed command is safe to rerun: it preserves the existing admin password and any edited entries. It never creates a default password. Member allergen entries are stored separately. Keep the local server and backups secured because they contain health data.
 
+Use Readiness → Download backup with images to export your account's structured JSON and locally stored images in one ZIP file (50 MB maximum). The JSON-only export includes image paths but not image bytes. Restoring an archive is not automated yet; preserve the ZIP securely.
+
 ## Optional local coach
 
 Run [Ollama](https://docs.ollama.com/) locally and install a model matching `ATHLETE_OLLAMA_MODEL` (defaults to `gemma4:12b`). Install `backend/requirements-ai.txt` for local Chroma vector retrieval and pull `nomic-embed-text` for embeddings. Without Chroma, the coach uses the latest five account-specific records. The model is required for chat; requests return a clear error when it is unavailable. The coach never sends data to a cloud fallback.

@@ -325,6 +325,12 @@ export default function Workspace({ api, user }) {
           const link = document.createElement('a'); link.href = url; link.download = 'athlete-backup.json'
           link.click(); URL.revokeObjectURL(url)
         })}>Download JSON backup</button>
+        <button className="mt-3 block rounded-xl border border-[#e5a74c] px-4 py-3 text-sm" onClick={() => action(async () => {
+          const blob = await api('/api/export/archive.zip', { asBlob: true })
+          const url = URL.createObjectURL(blob)
+          const link = document.createElement('a'); link.href = url; link.download = 'athlete-archive.zip'
+          link.click(); URL.revokeObjectURL(url)
+        })}>Download backup with images</button>
         <h3 className="mt-8 font-semibold">Import check-ins from CSV</h3>
         <p className="mt-2 text-sm text-[#bcb4a5]">Columns: date, energy_1_to_10, and optional rhr_7d, body_battery, sleep_score. New rows are appended.</p>
         <input type="file" accept=".csv,text/csv" className="mt-4 block max-w-full text-sm" onChange={event => {
