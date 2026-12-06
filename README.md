@@ -39,7 +39,7 @@ Open the local URL printed by Vite. Sign in as `admin` with the password set abo
 
 ```bash
 cd backend
-pytest -q
+python -m pytest -q
 curl http://127.0.0.1:8000/api/health
 ```
 
