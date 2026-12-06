@@ -25,6 +25,7 @@ def test_allergen_isolation_and_fueling(tmp_path, monkeypatch):
             "label_checked": True, "calories": 300}
     assert c.post("/api/nutrition/food", headers=ah, json=food).status_code == 422
     assert c.post("/api/nutrition/food", headers=mh, json=food).status_code == 201
+    assert c.get("/api/nutrition/food", headers=mh).json()[0]["ingredients_text"] == "tofu and rice"
     assert c.get("/api/nutrition/food", headers=ah).json() == []
     assert c.post("/api/nutrition/food", headers=mh,
                   json={**food, "label_checked": False}).status_code == 422

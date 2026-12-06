@@ -6,6 +6,7 @@ services:
       ATHLETE_ADMIN_PASSWORD: ${ATHLETE_ADMIN_PASSWORD:?Set ATHLETE_ADMIN_PASSWORD}
       ATHLETE_ADMIN_ALLERGENS: ${ATHLETE_ADMIN_ALLERGENS:?Set ATHLETE_ADMIN_ALLERGENS}
       ATHLETE_DB_PATH: /data/athlete.db
+      ATHLETE_CHROMA_PATH: /data/chroma
       ATHLETE_OLLAMA_URL: http://ollama:11434
     volumes:
       - athlete_data:/data
