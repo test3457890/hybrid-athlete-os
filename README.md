@@ -72,7 +72,7 @@ Open `http://127.0.0.1:5173`. Docker data is stored in named volumes. The Ollama
 
 ## Exercise videos
 
-The exercise library includes external links for squat, deadlift, and bench press demonstrations from Starting Strength, plus row, push-up, seated leg press, and seated leg curl demonstrations from NASM. Videos require internet; the links do not run through the local coach. Training advice and generated exercise diagrams should be checked with a qualified trainer when technique is uncertain.
+The exercise library includes external links for squat, deadlift, and bench press demonstrations from Starting Strength, plus row, push-up, seated leg press, and seated leg curl demonstrations from NASM. See [Exercise video references](EXERCISE%20VIDEOS.md) for direct links and variation notes. Videos require internet; the links do not run through the local coach. Training advice and generated exercise diagrams should be checked with a qualified trainer when technique is uncertain.
 
 ## Wearable status
 
