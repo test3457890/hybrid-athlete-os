@@ -30,3 +30,17 @@ jobs:
           node-version: '22'
       - run: npm install --no-audit --no-fund
       - run: npm run build
+  docker-smoke:
+    runs-on: ubuntu-latest
+    env:
+      ATHLETE_JWT_SECRET: ci-only-secret-at-least-thirty-two-characters
+      ATHLETE_ADMIN_PASSWORD: ci-only-password-12345
+      ATHLETE_ADMIN_ALLERGENS: example-allergen
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build -d backend frontend
+      - run: docker compose exec -T backend python -m app.seed
+      - run: curl --fail --retry 10 --retry-delay 2 --retry-connrefused http://127.0.0.1:8000/api/health
+      - run: curl --fail --retry 10 --retry-delay 2 --retry-connrefused http://127.0.0.1:5173/
+      - if: always()
+        run: docker compose down --volumes

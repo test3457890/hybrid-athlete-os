@@ -119,10 +119,10 @@ def mount(app, current_user):
             raise HTTPException(422, "Confirm the complete ingredient label and cross-contact risk before saving")
         with connect() as db:
             food_id = db.execute(
-                """INSERT INTO food_logs(user_id,date,meal_name,calories,fluid_ml,protein_g,carbs_g,fat_g)
-                   VALUES(?,?,?,?,?,?,?,?)""",
+                """INSERT INTO food_logs(user_id,date,meal_name,calories,fluid_ml,protein_g,carbs_g,fat_g,ingredients_text,label_checked)
+                   VALUES(?,?,?,?,?,?,?,?,?,1)""",
                 (user["id"], item.date.isoformat(), item.meal_name, item.calories,
-                 item.fluid_ml, item.protein_g, item.carbs_g, item.fat_g),
+                 item.fluid_ml, item.protein_g, item.carbs_g, item.fat_g, item.ingredients),
             ).lastrowid
             db.execute("INSERT OR IGNORE INTO memory_entries(user_id,source_type,source_id,text) VALUES(?,?,?,?)",
                        (user["id"], "food", food_id, f"Meal {item.date}: {item.meal_name}, {item.calories} kcal"))

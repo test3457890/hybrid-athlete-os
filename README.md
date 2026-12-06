@@ -86,4 +86,4 @@ Choose the encrypted offline option and enter a separate passphrase of at least 
 - Integrate Google Health OAuth and native Health Connect/HealthKit with real devices and provider approvals.
 - Map Garmin preview fields to readiness after verifying actual response shapes and consent.
 - Run Ollama, Chroma, faster-whisper, Kokoro and ComfyUI against real local models; review model outputs for allergy and exercise safety.
-- Verify Docker startup and installable native wrappers on machines with Docker, Android Studio, and Xcode.
+- Verify installable native wrappers on machines with Android Studio and Xcode; Docker startup is checked in GitHub Actions.
