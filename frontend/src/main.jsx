@@ -16,7 +16,12 @@ async function request(path, options = {}, token) {
   })
   if (asBlob && response.ok) return response.blob()
   const body = await response.json()
-  if (!response.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'Request failed')
+  if (!response.ok) {
+    const detail = body.detail
+    throw new Error(typeof detail === 'string' ? detail
+      : Array.isArray(detail?.blocked_allergens) ? `Blocked allergens: ${detail.blocked_allergens.join(', ')}`
+        : 'Request failed')
+  }
   return body
 }
 
