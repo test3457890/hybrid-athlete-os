@@ -1,3 +1,4 @@
+from conftest import enable
 import importlib
 
 from fastapi.testclient import TestClient
@@ -17,6 +18,7 @@ def test_personal_restore_remaps_ids_and_rejects_repeat_or_unsafe_food(tmp_path,
         return {"Authorization": f"Bearer {token}"}
 
     headers = auth()
+    enable(client, headers, "readiness", "nutrition")
     exercise = client.get("/api/exercises", headers=headers).json()[0]
     session = client.post("/api/workouts", headers=headers, json={"date": "2026-12-06", "split_type": "upper"}).json()["id"]
     client.post(f"/api/workouts/{session}/sets", headers=headers, json={"exercise_id": exercise["id"], "weight": 20, "reps": 10})
@@ -29,6 +31,7 @@ def test_personal_restore_remaps_ids_and_rejects_repeat_or_unsafe_food(tmp_path,
     clean = TestClient(main.app)
     token = clean.post("/api/auth/login", json={"username": "admin", "password": "testing admin password 123"}).json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
+    enable(clean, headers, "readiness", "nutrition")
     assert clean.post("/api/import/personal-backup", json=backup).status_code in (401, 403)
     result = clean.post("/api/import/personal-backup", headers=headers, json=backup)
     assert result.status_code == 200, result.text
@@ -40,6 +43,7 @@ def test_personal_restore_remaps_ids_and_rejects_repeat_or_unsafe_food(tmp_path,
 
     monkeypatch.setenv("ATHLETE_DB_PATH", str(tmp_path / "third.sqlite"))
     seed.seed()
+    enable(clean, headers, "readiness", "nutrition")
     broken = dict(backup)
     broken["data"] = dict(backup["data"])
     broken["data"]["workout_sets"] = [{**backup["data"]["workout_sets"][0], "exercise_id": 999999}]

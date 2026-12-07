@@ -1,3 +1,4 @@
+from conftest import enable
 import importlib
 import json
 import sqlite3
@@ -47,6 +48,11 @@ def test_registration_and_roles(phase1):
     assert member.status_code == 201
     member_headers = {"Authorization": f"Bearer {member.json()['access_token']}"}
     assert client.post("/api/auth/invites", headers=member_headers).status_code == 403
+    assert client.get("/api/profile", headers=member_headers).json()["blocked_allergens"] == []
+    enable(client, member_headers, "allergens")
+    assert client.put("/api/profile/allergens", headers=member_headers, json={
+        "blocked_allergens": ["Sesame"], "confirm": True
+    }).status_code == 200
     assert client.get("/api/profile", headers=member_headers).json()["blocked_allergens"] == ["sesame"]
     assert client.put("/api/profile/allergens", headers=headers, json={
         "blocked_allergens": ["example"], "confirm": True

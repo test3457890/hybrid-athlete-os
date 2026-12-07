@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { enableChoices } from './privacy-helpers.js'
 
 test('Free plan exposes live Form Lab but gates uploaded video and checkout', async ({ page }) => {
   await page.goto('/')
@@ -41,6 +42,7 @@ test('sign in, log a workout, and reject an unverified meal', async ({ page }) =
   await page.getByRole('button', { name: 'Complete workout' }).click()
   await expect(page.getByText('Ups and downs')).toBeVisible()
 
+  await enableChoices(page, 'Nutrition and fueling logs', 'Food photo processing')
   await page.getByRole('button', { name: 'nutrition', exact: true }).click()
   await page.getByLabel('Meal name').fill('Test meal')
   await page.getByLabel('Full ingredients').fill(process.env.ATHLETE_ADMIN_ALLERGENS.split(',')[0])
@@ -56,6 +58,7 @@ test('encrypted offline queue keeps a rejected meal and syncs the next check-in'
   await page.getByLabel('Password', { exact: true }).fill(process.env.ATHLETE_ADMIN_PASSWORD)
   await page.locator('form').first().getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('heading', { name: 'Welcome, admin.' })).toBeVisible()
+  await enableChoices(page, 'Nutrition and fueling logs', 'Readiness check-ins')
   const form = page.getByRole('region', { name: 'Offline entries' }).locator('form')
   await form.getByLabel('Private offline passphrase').fill('private offline testing phrase')
   await form.getByLabel('Store this entry encrypted on this device').check()
@@ -69,6 +72,7 @@ test('encrypted offline queue keeps a rejected meal and syncs the next check-in'
 
   await form.getByLabel('Entry type').selectOption('checkin')
   await form.getByLabel('Energy (1–10)').fill('7')
+  await form.getByLabel('Store this entry encrypted on this device').check()
   await form.getByRole('button', { name: 'Save encrypted entry' }).click()
   await expect(page.getByRole('status')).toContainText('Encrypted entry saved')
   const stored = await page.evaluate(() => new Promise((resolve, reject) => {
@@ -101,6 +105,7 @@ test('photo estimate requires a reviewed allergen-safe label before logging', as
   await page.getByLabel('Username', { exact: true }).fill('admin')
   await page.getByLabel('Password', { exact: true }).fill(process.env.ATHLETE_ADMIN_PASSWORD)
   await page.locator('form').first().getByRole('button', { name: 'Sign in' }).click()
+  await enableChoices(page, 'Nutrition and fueling logs', 'Food photo processing')
   await page.getByRole('button', { name: 'nutrition', exact: true }).click()
   await page.locator('input[type=file][accept="image/png,image/jpeg"]').setInputFiles({
     name: 'food.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a' + '00'.repeat(20), 'hex'),

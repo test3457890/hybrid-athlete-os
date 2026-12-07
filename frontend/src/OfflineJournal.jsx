@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 const DATABASE = 'athlete-offline-v1'
 const STORE = 'checkins'
+const MAX_AGE = 30 * 24 * 60 * 60 * 1000
 const encode = new TextEncoder()
 const decode = new TextDecoder()
 
@@ -18,9 +19,18 @@ async function records() {
   const db = await openStore()
   try {
     return await new Promise((resolve, reject) => {
-      const request = db.transaction(STORE, 'readonly').objectStore(STORE).getAll()
-      request.onsuccess = () => resolve(request.result)
-      request.onerror = () => reject(request.error)
+      const transaction = db.transaction(STORE, 'readwrite')
+      const store = transaction.objectStore(STORE)
+      const request = store.getAll()
+      const keep = []
+      request.onsuccess = () => {
+        for (const row of request.result) {
+          if (row.createdAt && row.createdAt <= Date.now() - MAX_AGE) store.delete(row.id)
+          else keep.push(row)
+        }
+      }
+      transaction.oncomplete = () => resolve(keep)
+      transaction.onabort = () => reject(transaction.error)
     })
   } finally { db.close() }
 }
@@ -73,6 +83,14 @@ async function decrypt(record, passphrase) {
   return JSON.parse(decode.decode(bytes))
 }
 
+export async function clearAccountQueue(user) {
+  for (const row of await records()) {
+    if (row.accountId === user.id || (!row.accountId && row.username === user.username.toLowerCase())) {
+      await remove(row.id)
+    }
+  }
+}
+
 export default function OfflineJournal({ user, api }) {
   const [username, setUsername] = useState(user?.username || '')
   const [passphrase, setPassphrase] = useState('')
@@ -89,6 +107,7 @@ export default function OfflineJournal({ user, api }) {
   const [labelChecked, setLabelChecked] = useState(false)
   const [message, setMessage] = useState('')
   const [allowStorage, setAllowStorage] = useState(false)
+  useEffect(() => { records().catch(() => {}) }, [])
   const localDate = () => {
     const d = new Date()
     return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
@@ -115,7 +134,9 @@ export default function OfflineJournal({ user, api }) {
           : { date: localDate(), meal_name: meal, ingredients, calories: Number(calories),
               label_checked: true, client_entry_id: id }
       const payload = await encrypt({ kind: entryType, data }, passphrase)
-      await add({ username: safeName.toLowerCase(), ...payload })
+      await add({ ...(user ? { accountId: user.id } : { username: safeName.toLowerCase() }),
+        createdAt: Date.now(), ...payload })
+      setAllowStorage(false)
       if (entryType === 'session') setSessionSets([])
       setMessage('Encrypted entry saved on this device. Sign in and sync when back online.')
     } catch (error) { setMessage(error.message) }
@@ -128,7 +149,7 @@ export default function OfflineJournal({ user, api }) {
     let rejected = 0
     try {
       for (const record of await records()) {
-        if (record.username !== user.username.toLowerCase()) continue
+        if (record.accountId ? record.accountId !== user.id : record.username !== user.username.toLowerCase()) continue
         const entry = await decrypt(record, passphrase)
         const path = entry.kind === 'session' ? '/api/workouts/offline-session'
           : entry.kind === 'workout' ? '/api/workouts/offline'
@@ -136,14 +157,14 @@ export default function OfflineJournal({ user, api }) {
         try {
           await api(path, { method: 'POST', body: JSON.stringify(entry.data || entry) })
         } catch (error) {
-          if (error.status === 422) { rejected++; continue }
+          if (error.status === 422 || error.status === 403) { rejected++; continue }
           throw error
         }
         await remove(record.id)
         count++
       }
       if (count) window.dispatchEvent(new Event('athlete-offline-synced'))
-      setMessage(`Synced ${count} entry/entries. ${rejected} rejected by validation or allergen checks and kept encrypted.`)
+      setMessage(`Synced ${count} entry/entries. ${rejected} rejected by privacy settings or validation and kept encrypted.`)
     } catch { setMessage(`Synced ${count}; ${rejected} rejected entries remain. Unlock failed or connection lost; remaining entries were kept.`) }
   }
 
@@ -152,7 +173,7 @@ export default function OfflineJournal({ user, api }) {
     const safeName = (user?.username || username.trim()).toLowerCase()
     if (!safeName || !passphrase) { setMessage('Enter the account name and offline passphrase first.'); return }
     try {
-      const mine = (await records()).filter(record => record.username === safeName)
+      const mine = (await records()).filter(record => record.accountId ? record.accountId === user?.id : record.username === safeName)
       for (const record of mine) await decrypt(record, passphrase)
       if (!window.confirm(`Delete ${mine.length} unsynced encrypted entries for ${safeName} from this device?`)) return
       for (const record of mine) await remove(record.id)
@@ -162,7 +183,7 @@ export default function OfflineJournal({ user, api }) {
 
   return <section className="box mt-8 max-w-xl" aria-label="Offline entries">
     <h2 className="text-xl font-semibold">Encrypted offline entries</h2>
-    <p className="mt-2 text-sm text-[#bcb4a5]">Opt in to save a check-in, workout set or session, or a labeled meal on this device. Keep your passphrase: it cannot be recovered, and clearing browser data deletes the queue. No account token is stored here.</p>
+    <p className="mt-2 text-sm text-[#bcb4a5]">Opt in to save a check-in, workout set or session, or a labeled meal on this device. Keep your passphrase: it cannot be recovered, and clearing browser data deletes the queue. The queue has no account token. New entries expire after 30 days when this app opens. Nutrition and readiness choices on your account also govern sync.</p>
     <form onSubmit={save} className="mt-5 space-y-4">
       {!user && <label className="block text-sm">Account username<input className="field" value={username} onChange={e => setUsername(e.target.value)} required /></label>}
       <label className="block text-sm">Private offline passphrase<input className="field" type="password" minLength="12" value={passphrase} onChange={e => setPassphrase(e.target.value)} autoComplete="off" required /></label>

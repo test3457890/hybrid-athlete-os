@@ -49,9 +49,15 @@ def comfy_request(path, body=None, timeout=10):
         raise HTTPException(503, "Local image service unavailable") from error
 
 
+from .privacy import optional_access, require
+
 def mount(app, current_user):
+    photos_access = optional_access(current_user, "photos")
+    visuals_access = optional_access(current_user, "visuals")
+
+
     @app.post("/api/nutrition/photo-scan")
-    def photo_scan(item: Photo, user=Depends(current_user)):
+    def photo_scan(item: Photo, user=Depends(photos_access)):
         try:
             image = base64.b64decode(item.image_base64, validate=True)
         except ValueError:
@@ -90,6 +96,8 @@ def mount(app, current_user):
         except (KeyError, TypeError, ValueError):
             raise HTTPException(503, "Vision model did not return valid food JSON") from None
         with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            require(db, user["id"], "photos", user["privacy_revision"])
             blocked = json.loads(db.execute("SELECT blocked_allergens_json FROM users WHERE id=?",
                                             (user["id"],)).fetchone()[0])
             flags = allergen_flags(" ".join(names), blocked)
@@ -111,7 +119,7 @@ def mount(app, current_user):
                 "requires_label_check": True, "source": "generated_by_local_model"}
 
     @app.post("/api/visuals", status_code=201)
-    def generate_visual(item: Visual, user=Depends(current_user)):
+    def generate_visual(item: Visual, user=Depends(visuals_access)):
         workflow_path = os.environ.get("ATHLETE_COMFY_WORKFLOW")
         text_node = os.environ.get("ATHLETE_COMFY_TEXT_NODE")
         if not workflow_path or not text_node:
@@ -142,8 +150,11 @@ def mount(app, current_user):
                     image = comfy_request("/view?" + query)
                     if len(image) > 6_000_000 or not image.startswith(b"\x89PNG\r\n\x1a\n"):
                         raise HTTPException(503, "Image output is not a valid small PNG")
-                    destination.parent.mkdir(parents=True, exist_ok=True)
-                    destination.write_bytes(image)
+                    with connect() as db:
+                        db.execute("BEGIN IMMEDIATE")
+                        require(db, user["id"], "visuals", user["privacy_revision"])
+                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        destination.write_bytes(image)
                     return {"image_id": key, "cached": False}
             raise HTTPException(503, "Image generation timed out; check the local ComfyUI queue")
         except (KeyError, TypeError, ValueError):

@@ -1,3 +1,4 @@
+from conftest import enable
 import importlib
 
 from fastapi.testclient import TestClient
@@ -18,6 +19,8 @@ def test_workout_diff_and_friend_isolation(tmp_path, monkeypatch):
     member = c.post("/api/auth/register", json={"username": "member", "password": "testing member password 123",
                                                  "invite_code": invite}).json()
     mh = {"Authorization": f"Bearer {member['access_token']}"}
+    enable(c, ah, "squads")
+    enable(c, mh, "squads", "coach")
     exercise = c.get("/api/exercises", headers=ah).json()[0]
     squad = c.post("/api/squads", json={"name": "Training friends"}, headers=ah).json()
     assert c.post("/api/squads/join", json={"invite_code": squad["invite_code"]}, headers=mh).status_code == 200

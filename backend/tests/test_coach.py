@@ -1,3 +1,4 @@
+from conftest import enable
 import importlib
 import sys
 from types import SimpleNamespace
@@ -22,6 +23,8 @@ def test_coach_sees_only_owner_history_and_labels_generated_answer(tmp_path, mon
     member = client.post("/api/auth/register", json={"username": "friend",
                          "password": "test member password 123", "invite_code": invite}).json()
     mh = {"Authorization": f"Bearer {member['access_token']}"}
+    enable(client, ah, "coach", "ai_memory")
+    enable(client, mh, "coach", "ai_memory")
     admin_exercise = client.get("/api/exercises", headers=ah).json()[0]
     workout = client.post("/api/workouts", headers=ah,
                           json={"date": "2026-12-06", "split_type": "private upper"}).json()["id"]

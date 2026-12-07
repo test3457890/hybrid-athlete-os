@@ -1,4 +1,7 @@
+import asyncio
+import contextlib
 import hashlib
+import logging
 import json
 import os
 import secrets
@@ -6,14 +9,17 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 
 import jwt
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt.exceptions import InvalidTokenError
 from pydantic import BaseModel, Field
 from pwdlib import PasswordHash
 
-from .database import connect, initialize
+from .database import connect, initialize, next_account_id
+from .privacy import optional_access, require
 
 passwords = PasswordHash.recommended()
 bearer = HTTPBearer()
@@ -26,7 +32,6 @@ class Credentials(BaseModel):
 
 class Registration(Credentials):
     invite_code: str
-    blocked_allergens: list[str] = Field(default_factory=list)
 
 
 class AllergenUpdate(BaseModel):
@@ -46,7 +51,38 @@ def create_app():
     if len(secret) < 32:
         raise RuntimeError("Set ATHLETE_JWT_SECRET to a random string of at least 32 characters")
     initialize()
-    app = FastAPI(title="Hybrid Athlete OS", version="0.1.0")
+    from .retention import expire
+
+    async def retention_worker():
+        while True:
+            try:
+                await asyncio.to_thread(expire)
+            except Exception:
+                logging.getLogger("athlete.retention").error("Local retention pass failed. Check storage access.")
+            await asyncio.sleep(24 * 60 * 60)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app):
+        worker = asyncio.create_task(retention_worker())
+        try:
+            yield
+        finally:
+            worker.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await worker
+
+    app = FastAPI(title="Hybrid Athlete OS", version="0.1.0", lifespan=lifespan)
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_request: Request, _error: RequestValidationError):
+        return JSONResponse(status_code=422, content={"detail": "Some request fields are invalid."})
+
+    @app.middleware("http")
+    async def no_api_cache(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     native_origins = [origin.strip() for origin in os.environ.get('ATHLETE_NATIVE_ORIGINS', '').split(',')
                       if origin.strip()]
     allowed_native = {'capacitor://localhost', 'http://localhost'}
@@ -106,8 +142,10 @@ def create_app():
         result["blocked_allergens"] = json.loads(result.pop("blocked_allergens_json"))
         return result
 
+    allergen_access = optional_access(current_user, "allergens")
+
     @app.put("/api/profile/allergens")
-    def update_allergens(item: AllergenUpdate, user=Depends(current_user)):
+    def update_allergens(item: AllergenUpdate, user=Depends(allergen_access)):
         if user["role"] == "admin":
             raise HTTPException(403, "Admin allergen shield is immutable")
         if not item.confirm:
@@ -116,6 +154,8 @@ def create_app():
         if not allergens or any(len(value) > 80 for value in allergens):
             raise HTTPException(422, "Invalid allergen list")
         with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            require(db, user["id"], "allergens", user["privacy_revision"])
             db.execute("UPDATE users SET blocked_allergens_json=? WHERE id=?",
                        (json.dumps(allergens), user["id"]))
         return {"blocked_allergens": allergens}
@@ -132,9 +172,6 @@ def create_app():
     @app.post("/api/auth/register", status_code=201)
     def register(registration: Registration):
         code_hash = hashlib.sha256(registration.invite_code.encode()).hexdigest()
-        allergens = sorted({item.strip().lower() for item in registration.blocked_allergens if item.strip()})
-        if any(len(item) > 80 for item in allergens) or len(allergens) > 30:
-            raise HTTPException(422, "Invalid allergen list")
         with connect() as db:
             db.execute("BEGIN IMMEDIATE")
             invite = db.execute("SELECT used_by_user_id FROM registration_invites WHERE code_hash=?",
@@ -142,10 +179,11 @@ def create_app():
             if not invite or invite["used_by_user_id"] is not None:
                 raise HTTPException(400, "Invalid or used invite code")
             try:
-                user_id = db.execute(
-                    "INSERT INTO users(username,password_hash,role,blocked_allergens_json) VALUES(?,?,'member',?)",
-                    (registration.username, passwords.hash(registration.password), json.dumps(allergens)),
-                ).lastrowid
+                user_id = next_account_id(db)
+                db.execute(
+                    "INSERT INTO users(id,username,password_hash,role) VALUES(?,?,?,'member')",
+                    (user_id, registration.username, passwords.hash(registration.password)),
+                )
             except sqlite3.IntegrityError:
                 raise HTTPException(409, "Username already taken") from None
             db.execute("UPDATE registration_invites SET used_by_user_id=? WHERE code_hash=?",
@@ -153,7 +191,8 @@ def create_app():
             row = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
         return token_for(row)
 
-    from . import coach, media, nutrition, plans, readiness, restore, training, voice, wearables
+    from . import coach, media, nutrition, plans, privacy, readiness, restore, training, voice, wearables
+    privacy.mount(app, current_user, passwords)
     training.mount(app, current_user)
     nutrition.mount(app, current_user)
     readiness.mount(app, current_user)

@@ -47,9 +47,14 @@ def garmin_preview(api_key, day):
         raise HTTPException(502, "Garmin Personal API request failed; check the key and date") from error
 
 
+from .privacy import optional_access
+
 def mount(app, current_user):
+    wearables_access = optional_access(current_user, "wearables")
+
+
     @app.post("/api/wearables/garmin/preview")
-    def preview(item: GarminPreview, user=Depends(current_user)):
+    def preview(item: GarminPreview, user=Depends(wearables_access)):
         # No API key or bearer token is saved. User must explicitly provide the key for each preview.
         return {"date": item.date.isoformat(), "provider": "garmin_personal",
                 "data": garmin_preview(item.api_key, item.date.isoformat()),

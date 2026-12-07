@@ -12,9 +12,14 @@ class Speak(BaseModel):
     text: str = Field(min_length=1, max_length=500)
 
 
+from .privacy import optional_access
+
 def mount(app, current_user):
+    voice_access = optional_access(current_user, "voice")
+
+
     @app.post("/api/voice/transcribe")
-    async def transcribe(request: Request, user=Depends(current_user)):
+    async def transcribe(request: Request, user=Depends(voice_access)):
         audio = await request.body()
         if not audio or len(audio) > 5_000_000:
             raise HTTPException(413, "Audio must be between 1 byte and 5 MB")
@@ -36,7 +41,7 @@ def mount(app, current_user):
         return {"transcript": text}
 
     @app.post("/api/voice/speak")
-    def speak(item: Speak, user=Depends(current_user)):
+    def speak(item: Speak, user=Depends(voice_access)):
         try:
             from kokoro import KPipeline
             import soundfile as sf

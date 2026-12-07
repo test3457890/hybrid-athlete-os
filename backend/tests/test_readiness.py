@@ -1,3 +1,4 @@
+from conftest import enable
 import importlib
 import io
 import zipfile
@@ -16,6 +17,7 @@ def test_readiness_and_private_backup(tmp_path, monkeypatch):
     c = TestClient(main.app)
     token = c.post("/api/auth/login", json={"username": "admin", "password": "test admin password 123"}).json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
+    enable(c, headers, "readiness")
     for day in range(1, 8):
         result = c.post("/api/readiness", headers=headers, json={
             "date": f"2026-12-{day:02d}", "rhr_7d": 60, "energy_1_to_10": 7,
@@ -57,6 +59,7 @@ def test_garmin_preview_requires_auth_and_does_not_persist_key(tmp_path, monkeyp
     c = TestClient(main.app)
     body = {"api_key": "example-key-never-store", "date": "2026-12-06"}
     assert c.post("/api/wearables/garmin/preview", json=body).status_code in (401, 403)
+    enable(c, {"Authorization": f"Bearer {token}"}, "wearables")
     monkeypatch.setattr(wearables, "garmin_preview", lambda key, day: {"daily_summary": []})
     token = c.post("/api/auth/login", json={
         "username": "admin", "password": "test admin password 123"
@@ -82,6 +85,7 @@ def test_offline_replay_does_not_duplicate_checkin(tmp_path, monkeypatch):
     headers = {"Authorization": f"Bearer {token}"}
     entry = {"date": "2026-12-06", "energy_1_to_10": 6,
              "client_entry_id": "offline-test-entry-001"}
+    enable(c, headers, "readiness")
     first = c.post("/api/readiness", headers=headers, json=entry)
     replay = c.post("/api/readiness", headers=headers, json=entry)
     assert first.status_code == replay.status_code == 201

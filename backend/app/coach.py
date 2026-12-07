@@ -7,6 +7,7 @@ from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from .database import connect
+from .privacy import choice, optional_access, remember, require
 from .plans import reserve_coach_request, release_coach_request
 
 
@@ -30,9 +31,14 @@ def ollama(path, payload):
 
 def retrieval(user_id, prompt):
     with connect() as db:
-        rows = [dict(row) for row in db.execute(
-            "SELECT id,text FROM memory_entries WHERE user_id=? ORDER BY id DESC LIMIT 100", (user_id,)
-        )]
+        db.execute("BEGIN IMMEDIATE")
+        return retrieve_locked(db, user_id, prompt)
+
+
+def retrieve_locked(db, user_id, prompt):
+    rows = [dict(row) for row in db.execute(
+        "SELECT id,text FROM memory_entries WHERE user_id=? ORDER BY id DESC LIMIT 100", (user_id,)
+    )]
     if not rows:
         return []
     try:
@@ -55,9 +61,16 @@ def retrieval(user_id, prompt):
 
 
 def mount(app, current_user):
+    coach_access = optional_access(current_user, "coach")
+
     @app.post("/api/coach/chat")
-    def chat(item: Message, user=Depends(current_user)):
-        context = retrieval(user["id"], item.message)
+    def chat(item: Message, user=Depends(coach_access)):
+        user_id = user["id"]
+        with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            require(db, user_id, "coach", user["privacy_revision"])
+            memory = choice(db, user_id, "ai_memory")
+            context = retrieve_locked(db, user_id, item.message) if memory["enabled"] else []
         reserved = reserve_coach_request(user["id"])
         try:
             result = ollama("/api/chat", {
@@ -80,13 +93,16 @@ def mount(app, current_user):
             release_coach_request(user["id"], reserved)
             raise HTTPException(503, "Coach returned no answer")
         with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            require(db, user_id, "coach", user["privacy_revision"])
+            if not memory["enabled"] or memory != choice(db, user_id, "ai_memory"):
+                return {"answer": answer, "source": "generated_by_local_model", "retrieved_records": len(context)}
             for role, content in (("user", item.message), ("assistant", answer)):
                 msg_id = db.execute(
                     "INSERT INTO coaching_messages(user_id,role,content) VALUES(?,?,?)",
                     (user["id"], role, content),
                 ).lastrowid
-                db.execute("INSERT INTO memory_entries(user_id,source_type,source_id,text) VALUES(?,?,?,?)",
-                           (user["id"], "chat", msg_id, f"{role}: {content[:1000]}"))
+                remember(db, user_id, "chat", msg_id, f"{role}: {content[:1000]}")
         return {"answer": answer, "source": "generated_by_local_model", "retrieved_records": len(context)}
 
     @app.get("/api/coach/export")

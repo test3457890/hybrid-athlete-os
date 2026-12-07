@@ -1,3 +1,4 @@
+from conftest import enable
 import importlib
 import base64
 import json
@@ -31,6 +32,7 @@ def test_generated_image_is_account_private(tmp_path, monkeypatch):
     from app import media
     picture = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 20).decode()
     monkeypatch.setattr(media, "ollama", lambda path, body: {"message": {"content": '[]'}})
+    enable(client, ah, "photos")
     response = client.post("/api/nutrition/photo-scan", json={"image_base64": picture}, headers=ah)
     assert response.status_code == 503
     with media.connect() as db:

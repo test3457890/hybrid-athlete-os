@@ -24,7 +24,7 @@ class CheckoutChoice(BaseModel):
 def configured():
     keys = ('ATHLETE_STRIPE_SECRET_KEY', 'ATHLETE_STRIPE_WEBHOOK_SECRET',
             'ATHLETE_STRIPE_PRICE_MONTHLY', 'ATHLETE_STRIPE_PRICE_YEARLY', 'ATHLETE_WEB_ORIGIN')
-    return all(os.environ.get(key) for key in keys)
+    return all(os.environ.get(key) for key in keys) and os.environ[keys[0]].startswith("sk_test_")
 
 
 def web_origin():
@@ -140,7 +140,7 @@ def mount(app, current_user):
     @app.post('/api/plans/stripe/webhook')
     async def stripe_webhook(request: Request):
         secret = os.environ.get('ATHLETE_STRIPE_WEBHOOK_SECRET')
-        if not secret:
+        if not configured():
             raise HTTPException(503, 'Web billing is not configured')
         raw = await request.body()
         if not raw or len(raw) > 100_000:
@@ -150,6 +150,8 @@ def mount(app, current_user):
             event = stripe.Webhook.construct_event(raw, request.headers.get('stripe-signature', ''), secret)
         except (ValueError, stripe.error.SignatureVerificationError):
             raise HTTPException(400, 'Invalid webhook signature') from None
+        if event.get('livemode'):
+            raise HTTPException(400, 'Live billing is disabled')
         kind = event['type']
         obj = event['data']['object']
         with connect() as db:

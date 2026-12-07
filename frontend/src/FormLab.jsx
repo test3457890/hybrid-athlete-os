@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { evaluatePose, newRepState, advanceRep } from './formMetrics.js'
 import { bounded } from './formAsync.js'
 
-const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm'
-const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'
+const WASM_URL = '/pose/wasm'
+const MODEL_URL = '/pose/pose_landmarker_lite.task'
 
 export default function FormLab({ canUpload = false }) {
   const video = useRef(null)
@@ -31,7 +31,7 @@ export default function FormLab({ canUpload = false }) {
     current.stream?.getTracks().forEach(track => track.stop())
     if (current.url) URL.revokeObjectURL(current.url)
     current.model?.close()
-    current.model = null; current.stream = null; current.url = null
+    current.model = null; current.stream = null; current.url = null; current.startingCamera = false
     resetAnalysis()
     if (video.current) {
       video.current.pause()
@@ -55,7 +55,7 @@ export default function FormLab({ canUpload = false }) {
 
   useEffect(() => {
     const onBackground = () => {
-      if (document.hidden && resource.current.stream) {
+      if (document.hidden && (resource.current.stream || resource.current.startingCamera)) {
         stop()
         setStatus('Camera stopped when the app moved to the background.')
       }
@@ -124,7 +124,8 @@ export default function FormLab({ canUpload = false }) {
     stop()
     if (!navigator.mediaDevices?.getUserMedia) { setStatus('Camera access requires HTTPS or localhost and a supported browser.'); return }
     const ticket = resource.current.generation
-    setStatus('Loading the pose model; the first use needs an internet connection…')
+    resource.current.startingCamera = true
+    setStatus('Loading the pose model from this app…')
     try {
       const stream = await bounded(
         () => navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false }),
@@ -150,7 +151,7 @@ export default function FormLab({ canUpload = false }) {
     }
     stop()
     const ticket = resource.current.generation
-    setStatus('Loading the pose model; the first use needs an internet connection…')
+    setStatus('Loading the pose model from this app…')
     try {
       const { model, PoseLandmarker } = await bounded(loadModel, 45000, late => late.model.close())
       if (ticket !== resource.current.generation) { model.close(); return }
@@ -209,6 +210,6 @@ export default function FormLab({ canUpload = false }) {
         <small>Side view, full body in frame, good light. Never rely on this estimate to judge pain, joint loading, or injury risk.</small>
       </div>
     </div>
-    <p className="form-privacy">Camera frames and uploaded videos stay in your browser; they are never saved to the training server. The model and WebAssembly files are downloaded on first use.</p>
+    <p className="form-privacy">Camera frames and uploaded videos stay in your browser; they are never saved to the training server. The app loads its own copy of the pose model and WebAssembly when you start analysis.</p>
   </section>
 }
