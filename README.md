@@ -2,6 +2,8 @@
 
 Local training app in active development. The FastAPI backend has SQLite accounts, admin/member roles, single-use invites, workouts with set history and volume comparisons, opt-in squad feeds, food logs with ingredient screening, event fueling plans, manual readiness check-ins, exports, and optional Ollama chat. The React UI exposes these workflows.
 
+[View screenshots of the app](docs/screenshots/README.md) captured with disposable demo data.
+
 **Current limits:** The PWA caches the interface. Opt-in encrypted offline energy check-ins, workout sets and multi-set sessions, and labeled meals can be synced after reconnecting. Photo scans still require a reachable server. Automatic wearable syncing and native mobile health plugins are not implemented. The Garmin Personal API offers a one-time raw preview, with no automatic mapping into readiness. Vision scans, image generation, and speech require separately installed local models and have not been integration tested with a running model. The food ingredient screen is a conservative text check, not a guarantee of safety.
 
 ## Requirements
