@@ -9,6 +9,7 @@ from datetime import date
 
 from fastapi import Depends, HTTPException, Request
 
+from .request_body import bounded_body
 from .database import connect
 from .privacy import remember, require
 from .nutrition import allergen_flags
@@ -42,12 +43,7 @@ def check_date(value):
 def mount(app, current_user):
     @app.post("/api/import/personal-backup")
     async def restore_backup(request: Request, user=Depends(current_user)):
-        # Stream with a hard cap even when Content-Length is absent.
-        body = bytearray()
-        async for chunk in request.stream():
-            body.extend(chunk)
-            if len(body) > MAX_BACKUP_BYTES:
-                raise HTTPException(413, "Backup exceeds 5 MB")
+        body = await bounded_body(request, maximum=MAX_BACKUP_BYTES, detail="Backup must be between 1 byte and 5 MB")
         try:
             backup = json.loads(body)
             if backup.get("format") != "hybrid-athlete-os-v1" or not isinstance(backup.get("data"), dict):

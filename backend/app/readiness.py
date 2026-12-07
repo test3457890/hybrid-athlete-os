@@ -8,6 +8,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from .request_body import bounded_body
 from .database import connect, database_path
 from .privacy import optional_access, remember, require
 
@@ -70,9 +71,7 @@ def mount(app, current_user):
 
     @app.post("/api/readiness/import-csv")
     async def import_csv(request: Request, user=Depends(readiness_access)):
-        raw = await request.body()
-        if not raw or len(raw) > 200_000:
-            raise HTTPException(413, "CSV must be under 200 KB")
+        raw = await bounded_body(request, maximum=200_000, detail="CSV must be between 1 byte and 200 KB")
         try:
             text = raw.decode("utf-8-sig")
             reader = csv.DictReader(io.StringIO(text))

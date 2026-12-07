@@ -95,7 +95,8 @@ def create_app():
 
     def current_user(auth: HTTPAuthorizationCredentials = Depends(bearer)):
         try:
-            payload = jwt.decode(auth.credentials, secret, algorithms=["HS256"])
+            payload = jwt.decode(auth.credentials, secret, algorithms=["HS256"],
+                                 options={"require": ["sub", "iat", "exp"]})
             user_id = int(payload["sub"])
         except (InvalidTokenError, KeyError, TypeError, ValueError):
             raise HTTPException(401, "Invalid or expired token") from None

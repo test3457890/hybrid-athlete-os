@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from .request_body import bounded_body
 from .database import connect
 
 FREE_AI_PER_WEEK = 10
@@ -142,9 +143,7 @@ def mount(app, current_user):
         secret = os.environ.get('ATHLETE_STRIPE_WEBHOOK_SECRET')
         if not configured():
             raise HTTPException(503, 'Web billing is not configured')
-        raw = await request.body()
-        if not raw or len(raw) > 100_000:
-            raise HTTPException(413, 'Invalid webhook size')
+        raw = await bounded_body(request, maximum=100_000, detail="Invalid webhook size")
         stripe = stripe_client()
         try:
             event = stripe.Webhook.construct_event(raw, request.headers.get('stripe-signature', ''), secret)
