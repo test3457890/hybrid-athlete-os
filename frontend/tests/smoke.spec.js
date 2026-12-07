@@ -1,5 +1,19 @@
 import { test, expect } from '@playwright/test'
 
+test('Free plan exposes live Form Lab but gates uploaded video and checkout', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('Username', { exact: true }).fill('admin')
+  await page.getByLabel('Password', { exact: true }).fill(process.env.ATHLETE_ADMIN_PASSWORD)
+  await page.locator('form').first().getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('heading', { name: 'Welcome, admin.' })).toBeVisible()
+  await page.getByRole('button', { name: 'form lab', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Start live camera' })).toBeVisible()
+  await expect(page.locator('.upload-control input')).toBeDisabled()
+  await page.getByRole('button', { name: 'plans', exact: true }).click()
+  await expect(page.getByText('Current plan: free')).toBeVisible()
+  await expect(page.getByText('Subscriptions are coming soon.')).toBeVisible()
+})
+
 test('sign in, log a workout, and reject an unverified meal', async ({ page }) => {
   await page.goto('/')
   await page.getByLabel('Username', { exact: true }).fill('admin')

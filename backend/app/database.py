@@ -98,6 +98,16 @@ CREATE TABLE IF NOT EXISTS memory_entries (
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  UNIQUE(user_id,source_type,source_id)
 );
+CREATE TABLE IF NOT EXISTS subscriptions (
+ user_id INTEGER PRIMARY KEY REFERENCES users(id), provider TEXT NOT NULL DEFAULT 'stripe',
+ customer_id TEXT UNIQUE, subscription_id TEXT UNIQUE, status TEXT NOT NULL DEFAULT 'pending',
+ price_id TEXT, current_period_end INTEGER, last_event_created INTEGER NOT NULL DEFAULT 0,
+ updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS ai_usage (
+ user_id INTEGER NOT NULL REFERENCES users(id), week_start TEXT NOT NULL,
+ requests INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, week_start)
+);
 """
 
 

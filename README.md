@@ -2,6 +2,10 @@
 
 Local training app in active development. The FastAPI backend has SQLite accounts, admin/member roles, single-use invites, workouts with set history and volume comparisons, opt-in squad feeds, food logs with ingredient screening, event fueling plans, manual readiness check-ins, exports, and optional Ollama chat. The React UI exposes these workflows.
 
+The new **Form Lab** runs MediaPipe Pose Landmarker in your browser for live camera squat, push-up and lunge estimates. Uploaded video review is a Pro entitlement; files and camera frames remain on your device. These 2D estimates cannot certify proper form or prevent injury. The model and WebAssembly download from Google and jsDelivr on first use; a working connection is required then. The Free plan includes 10 local coach messages each UTC week and live Form Lab. Pro adds unlimited local coach messages and uploaded video review; it still requires a running local Ollama model for chat. Free members can use all other existing logs and workouts.
+
+**Pro launch price proposal:** $7.99 per month or $59.99 per year. Prices shown in the app are suggestions until you create your own billing accounts and matching products. Web checkout is disabled until the Stripe credentials, prices, webhook secret and production web origin are supplied. Native App Store and Play Store subscriptions are not implemented; neither account exists yet. The web checkout does not appear inside native wrappers.
+
 [View screenshots of the app](docs/screenshots/README.md) captured with disposable demo data.
 
 **Current limits:** The PWA caches the interface. Opt-in encrypted offline energy check-ins, workout sets and multi-set sessions, and labeled meals can be synced after reconnecting. Photo scans still require a reachable server. Automatic wearable syncing and native mobile health plugins are not implemented. The Garmin Personal API offers a one-time raw preview, with no automatic mapping into readiness. Vision scans, image generation, and speech require separately installed local models and have not been integration tested with a running model. The food ingredient screen is a conservative text check, not a guarantee of safety.
@@ -93,6 +97,12 @@ docker compose exec backend python -m app.seed
 ```
 
 Open `http://127.0.0.1:5173`. Docker data is stored in named volumes. The Ollama image starts a local service but you must pull the desired models yourself. For mobile experiments, run `npm run build` inside `frontend`, then use Capacitor's `npx cap add android` or `npx cap add ios` on a computer with the corresponding SDK. Native platforms and health plugins have not yet been generated.
+
+## Platforms and billing setup
+
+On Windows and Linux, run the local server and open the web app in a modern desktop browser. On Android, iPhone and iPad, the responsive web interface can run in a browser or be added to the home screen after you deploy an HTTPS instance reachable by the device. A local Vite server on your computer is not automatically reachable from another device. Camera access requires HTTPS or localhost. The PWA provides the interface; installable native Android/iOS packages require Android Studio or Xcode, platform accounts, store billing implementation, receipt verification, device tests and store review. Native macOS and Windows installers are not provided.
+
+For **web subscriptions only**, create a Stripe account and two recurring products at your chosen final prices. Install `backend/requirements-billing.txt` and set these server-only environment variables: `ATHLETE_STRIPE_SECRET_KEY`, `ATHLETE_STRIPE_WEBHOOK_SECRET`, `ATHLETE_STRIPE_PRICE_MONTHLY`, `ATHLETE_STRIPE_PRICE_YEARLY`, `ATHLETE_WEB_ORIGIN` (the HTTPS origin without a path). Register the `/api/plans/stripe/webhook` endpoint in Stripe for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, and `customer.subscription.deleted`. Configure Stripe's customer portal, tax and merchant details in the dashboard. Do not commit secrets. A signed subscription event with a configured price activates Pro; a browser redirect does not. Exercise the subscription lifecycle in Stripe test mode and verify live webhooks before accepting real payments. Never expose this development server or its database publicly without a production security and privacy review.
 
 ## Exercise videos
 
