@@ -30,6 +30,7 @@ async function request(path, options = {}, token) {
 const panels = [
   { icon: '▤', title: 'Training', description: 'Modes, workouts, and progress', phase: 'Available now' },
   { icon: '◉', title: 'Nutrition', description: 'Allergy checked meals and fueling', phase: 'Available now' },
+  { icon: '◇', title: 'Form Lab', description: 'Live pose tracking and video review', phase: 'Live camera on Free' },
   { icon: '✧', title: 'Coach', description: 'Local Ollama chat with training history', phase: 'Local model required' },
   { icon: '⌁', title: 'Readiness', description: 'Private manual check-ins and export', phase: 'Available now' },
 ]
@@ -76,8 +77,8 @@ function App() {
     } catch (cause) { setError(cause.message) }
   }
 
-  return <div className="min-h-screen bg-[#171715] text-[#f0e9da]">
-    <header className="border-b border-[#35332c] px-6 py-5 md:px-12">
+  return <div className="app-shell min-h-screen bg-[#171715] text-[#f0e9da]">
+    <header className="app-header border-b border-[#35332c] px-6 py-5 md:px-12">
       <div className="mx-auto flex max-w-6xl items-center justify-between">
         <div className="flex items-center gap-3">
           <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#e5a74c] text-xl font-bold text-[#171715]">H</span>
@@ -90,15 +91,15 @@ function App() {
     </header>
     <main className="mx-auto max-w-6xl px-6 pb-24 pt-16 md:px-12">
       {!user ? <>
-      <div className="grid gap-12 md:grid-cols-[1.15fr_0.85fr] md:items-center">
+      <div className="landing-grid grid gap-12 md:grid-cols-[1.15fr_0.85fr] md:items-center">
         <div>
-          <div className="mb-6 inline-flex rounded-full border border-[#6b5535] bg-[#30291f] px-4 py-2 text-xs font-semibold tracking-[.18em] text-[#efbd71]">LOCAL TRAINING WORKSPACE</div>
+          <div className="eyebrow mb-6 inline-flex rounded-full border border-[#6b5535] bg-[#30291f] px-4 py-2 text-xs font-semibold tracking-[.18em] text-[#efbd71]">BUILT FOR THE WHOLE ATHLETE</div>
           <h1 className="max-w-xl text-5xl font-semibold leading-[1.08] tracking-tight md:text-7xl">Train with<br/><span className="text-[#e5a74c]">intention.</span></h1>
-          <p className="mt-8 max-w-lg text-lg leading-8 text-[#bcb4a5]">Your training home base. Sign in for workouts, allergy-aware nutrition, readiness check-ins, and a local coach.</p>
+          <p className="mt-8 max-w-lg text-lg leading-8 text-[#bcb4a5]">One place for stronger sessions, smarter fueling, and movement you can see. Train with an on-device form lab and a private local coach.</p>
           <div className="mt-10 flex flex-wrap gap-3 text-sm text-[#d5cbb9]">
             <span className="rounded-lg border border-[#3c392f] px-4 py-2">Local SQLite data</span>
             <span className="rounded-lg border border-[#3c392f] px-4 py-2">Private accounts</span>
-            <span className="rounded-lg border border-[#3c392f] px-4 py-2">Invite only</span>
+            <span className="rounded-lg border border-[#3c392f] px-4 py-2">Free plan available</span>
           </div>
         </div>
         <section className="rounded-3xl border border-[#3b372d] bg-[#24231f] p-7 shadow-2xl md:p-9" aria-label="Account">
@@ -122,13 +123,13 @@ function App() {
       </div>
       <OfflineJournal />
       </> : <>
-        <div className="mb-12">
+        <div className="dashboard-hero mb-12">
           <p className="mb-3 text-sm font-semibold uppercase tracking-[.2em] text-[#e5a74c]">Your workspace</p>
           <h1 className="text-4xl font-semibold md:text-5xl">Welcome, {user.username}.</h1>
-          <p className="mt-4 max-w-xl text-[#bcb4a5]">Choose a module below to log training, plan meals, and track readiness.</p>
+          <p className="mt-4 max-w-xl text-[#bcb4a5]">Build your next session. Review your movement. Stay ready for whatever you train for.</p>
         </div>
-        <div className="grid gap-4 md:grid-cols-2">
-          {panels.map(panel => <section key={panel.title} className="rounded-2xl border border-[#3b372d] bg-[#24231f] p-7">
+        <div className="module-grid grid gap-4 md:grid-cols-2">
+          {panels.map(panel => <section key={panel.title} className="module-card rounded-2xl border border-[#3b372d] bg-[#24231f] p-7">
             <div className="mb-9 text-3xl text-[#e5a74c]">{panel.icon}</div>
             <h2 className="text-2xl font-semibold">{panel.title}</h2>
             <p className="mt-2 text-[#bcb4a5]">{panel.description}</p>

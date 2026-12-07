@@ -29,6 +29,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
+      - run: npm run test:form
       - run: npm run build
   docker-smoke:
     runs-on: ubuntu-latest

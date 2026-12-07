@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { Capacitor } from '@capacitor/core'
+import FormLab from './FormLab.jsx'
 
 const day = () => {
   const date = new Date()
@@ -67,16 +69,19 @@ export default function Workspace({ api, user }) {
   const [reviewFat, setReviewFat] = useState('')
   const [reviewedLabel, setReviewedLabel] = useState(false)
   const [generated, setGenerated] = useState(null)
+  const [membership, setMembership] = useState(null)
+  const [billingBusy, setBillingBusy] = useState(false)
 
   async function refresh() {
     try {
-      const [e, v, w, s, f, r, t, p, own] = await Promise.all([
+      const [e, v, w, s, f, r, t, p, own, memberPlan] = await Promise.all([
         api('/api/exercises'), api('/api/training/videos'), api('/api/workouts'),
         api('/api/squads'), api('/api/nutrition/food'), api('/api/readiness'), api('/api/training/templates'),
-        api('/api/nutrition/presets'), api('/api/profile'),
+        api('/api/nutrition/presets'), api('/api/profile'), api('/api/plans'),
       ])
       setExercises(e); setVideos(v); setWorkouts(w); setSquads(s); setFood(f); setReadiness(r); setTemplates(t); setPresets(p)
       setProfile(own)
+      setMembership(memberPlan)
       if (!selectedExercise && e.length) setSelectedExercise(String(e[0].id))
     } catch (error) { setMessage(error.message) }
   }
@@ -95,6 +100,20 @@ export default function Workspace({ api, user }) {
     setMessage('')
     try { await work(); await refresh() }
     catch (error) { setMessage(error.message) }
+  }
+  async function openBilling(path, interval) {
+    setMessage(''); setBillingBusy(true)
+    try {
+      const result = await api(path, { method: 'POST',
+        ...(interval ? { body: JSON.stringify({ interval }) } : {}) })
+      const destination = new URL(result.url)
+      if (destination.protocol !== 'https:' ||
+          !(destination.hostname === 'stripe.com' || destination.hostname.endsWith('.stripe.com'))) {
+        throw new Error('Billing provider returned an unexpected address.')
+      }
+      window.location.assign(destination.href)
+    } catch (error) { setMessage(error.message) }
+    finally { setBillingBusy(false) }
   }
 
   async function loadSquad(id) {
@@ -154,13 +173,39 @@ export default function Workspace({ api, user }) {
       setTimeout(() => { if (recorder.state === 'recording') recorder.stop() }, 10000)
     } catch (error) { setMessage(error.message) }
   }
-  return <div className="mt-12">
-    <nav aria-label="Workspace sections" className="mb-8 flex flex-wrap gap-2">
-      {['training', 'nutrition', 'squads', 'readiness', 'coach', 'settings'].map(name =>
+  return <div className="workspace mt-12">
+    <nav aria-label="Workspace sections" className="workspace-nav mb-8 flex flex-wrap gap-2">
+      {['training', 'nutrition', 'form lab', 'squads', 'readiness', 'coach', 'plans', 'settings'].map(name =>
         <button key={name} onClick={() => setSection(name)}
-          className={`rounded-xl px-5 py-3 text-sm font-semibold capitalize ${section === name ? 'bg-[#e5a74c] text-[#201a11]' : 'border border-[#504a3e] text-[#d5cbb9]'}`}>{name}</button>)}
+          aria-current={section === name ? 'page' : undefined}
+          className={`workspace-nav-item rounded-xl px-5 py-3 text-sm font-semibold capitalize ${section === name ? 'active bg-[#e5a74c] text-[#201a11]' : 'border border-[#504a3e] text-[#d5cbb9]'}`}>{name}</button>)}
     </nav>
     {message && <p role="alert" className="mb-5 rounded-xl bg-[#49302b] p-4 text-[#ffd3bd]">{message}</p>}
+    {section === 'form lab' && <FormLab canUpload={membership?.tier === 'pro'} />}
+    {section === 'plans' && <section aria-label="Membership plans" className="plan-section">
+      <div className="plan-heading"><div><p className="eyebrow">MEMBERSHIP</p><h2>Train on your terms.</h2>
+        <p>Start free. Upgrade for more local coaching and on-device video review.</p></div>
+        <span className="plan-current">Current plan: {membership?.tier || 'loading'}</span></div>
+      <div className="plan-grid">
+        <article className="plan-card"><span className="eyebrow">THE ESSENTIALS</span><h3>Free</h3><p className="plan-price">$0 <small>forever</small></p>
+          <ul><li>Unlimited workout and food logs</li><li>Allergen checks and data backups</li><li>Live camera pose preview on device</li><li>10 local AI coach messages per week</li></ul>
+          <p className="plan-footnote">{membership?.tier === 'free' ? 'Your current plan' : 'Included with Pro'}</p></article>
+        <article className="plan-card featured"><span className="eyebrow">MORE ROOM TO GROW</span><h3>Pro</h3>
+          <p className="plan-price">${membership?.suggested_price_usd?.monthly || '7.99'} <small>/ month suggested</small></p>
+          <p className="plan-annual">Or ${membership?.suggested_price_usd?.yearly || '59.99'} / year suggested</p>
+          <ul><li>Everything in Free</li><li>Unlimited local AI coach messages</li><li>Uploaded video form review on device</li></ul>
+          {membership?.tier === 'pro' ? <>
+            <p className="plan-footnote">Pro is active on this account.</p>
+            {membership?.billing_available && !Capacitor.isNativePlatform() && <button className="btn" disabled={billingBusy}
+              onClick={() => openBilling('/api/plans/portal')}>Manage billing</button>}
+          </> : membership?.billing_available && !Capacitor.isNativePlatform() ? <div className="plan-actions">
+            <button className="btn" disabled={billingBusy} onClick={() => openBilling('/api/plans/checkout', 'monthly')}>Choose monthly</button>
+            <button className="quiet-button" disabled={billingBusy} onClick={() => openBilling('/api/plans/checkout', 'yearly')}>Choose yearly</button>
+          </div> : <p className="plan-footnote">Subscriptions are coming soon. Prices are proposals until billing is connected.</p>}
+        </article>
+      </div>
+      <p className="plan-disclosure">AI coaching requires your own running Ollama server. Form analysis needs a model download on first use. Native app subscriptions require store billing and are not available yet.</p>
+    </section>}
     {section === 'training' && <div className="grid gap-6 lg:grid-cols-2">
       <section className="box">
         <h2 className="text-2xl font-semibold">Training mode</h2>

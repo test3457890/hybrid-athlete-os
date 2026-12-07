@@ -6,6 +6,7 @@ Review the current `main` branch of `test3457890/hybrid-athlete-os` against the 
 
 1. Follow README setup with test-only values for `ATHLETE_ADMIN_PASSWORD`, `ATHLETE_ADMIN_ALLERGENS`, and a 32+ character `ATHLETE_JWT_SECRET`.
 2. From `backend`, run `python -m pytest -q`. From `frontend`, run `npm install && npm run build && npm run test:e2e`.
+   Also run `npm run test:form` and review the privacy and movement limitations of the new Form Lab.
 3. Run `docker compose up --build -d backend frontend`, seed the admin inside the backend container, and verify both HTTP ports.
 4. Check GitHub Actions App checks for backend, frontend, Docker smoke, and browser smoke jobs.
 5. Use two invited accounts to test cross-account isolation on workouts, food, readiness, images, coach memory, squad feeds, and group coach.
@@ -17,6 +18,8 @@ Review the current `main` branch of `test3457890/hybrid-athlete-os` against the 
 - Ingredient text matching and vision results cannot certify allergy safety. Confirm labels and cross-contact risks.
 - The local coach, photo recognition, voice, and visual endpoints require installed models or external local services. Their success with actual models has **not** been verified by CI.
 - Offline storage requires explicit opt-in and a separate passphrase. Verify that offline entries are encrypted, account-scoped, and idempotent on replay.
+- Free/Pro is server enforced for coach usage. Stripe web checkout requires credentials and signed webhook events before the app enables payments. Reject client-side entitlement changes, webhook replay/out-of-order changes, mismatched customers, and incorrect price IDs. Native store purchases and receipt verification are still missing.
+- Live Form Lab and Pro video review use a browser-downloaded MediaPipe model; confirm camera tracks stop and uploaded video object URLs are revoked when leaving the screen. Verify three exercise cues against real movement with expert review before calling them form correction.
 
 ## Current implementation gaps
 
