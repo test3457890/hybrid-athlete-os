@@ -1,6 +1,9 @@
 import importlib
+import sys
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
+from fastapi import HTTPException
 
 
 def test_coach_sees_only_owner_history_and_labels_generated_answer(tmp_path, monkeypatch):
@@ -41,3 +44,25 @@ def test_coach_sees_only_owner_history_and_labels_generated_answer(tmp_path, mon
     assert "private upper" in prompts[0]
     assert "private upper" not in prompts[1]
     assert client.get("/api/coach/export", headers=mh).json()["format"] == "alpaca"
+
+
+def test_unavailable_optional_embedding_falls_back_to_private_recent_records(tmp_path, monkeypatch):
+    monkeypatch.setenv('ATHLETE_DB_PATH', str(tmp_path / 'coach-fallback.db'))
+    from app import coach
+    from app.database import connect, initialize
+    initialize()
+    with connect() as db:
+        db.execute("INSERT INTO users(username,password_hash,role) VALUES('member', 'test-only', 'member')")
+        user_id = db.execute("SELECT id FROM users WHERE username='member'").fetchone()[0]
+        db.execute('INSERT INTO memory_entries(user_id,source_type,source_id,text) VALUES(?,?,?,?)',
+                   (user_id, 'test', 1, 'Private training record'))
+    collection = SimpleNamespace(get=lambda **kwargs: {'ids': []})
+    client = SimpleNamespace(get_or_create_collection=lambda name: collection)
+    monkeypatch.setitem(sys.modules, 'chromadb',
+                        SimpleNamespace(PersistentClient=lambda **kwargs: client))
+
+    def missing_model(path, payload):
+        raise HTTPException(503, 'Embedding model unavailable')
+
+    monkeypatch.setattr(coach, 'ollama', missing_model)
+    assert coach.retrieval(user_id, 'What happened?') == ['Private training record']

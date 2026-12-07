@@ -48,8 +48,9 @@ def retrieval(user_id, prompt):
             collection.add(ids=[str(row["id"])], documents=[row["text"]], embeddings=[embedding])
         query_embedding = ollama("/api/embed", {"model": "nomic-embed-text", "input": prompt})["embeddings"][0]
         return collection.query(query_embeddings=[query_embedding], n_results=min(5, len(rows)))["documents"][0]
-    except (ImportError, KeyError, IndexError, ValueError):
-        # Chroma and the embedding model are optional; recent local records still inform the coach.
+    except (ImportError, KeyError, IndexError, ValueError, HTTPException, OSError):
+        # If optional vector search or its local embedding model is unavailable,
+        # recent account-specific records still inform the coach.
         return [row["text"] for row in rows[:5]]
 
 

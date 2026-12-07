@@ -77,7 +77,7 @@ Use Readiness → Download backup with images to export your account's structure
 
 ## Optional local coach
 
-Run [Ollama](https://docs.ollama.com/) locally and install a model matching `ATHLETE_OLLAMA_MODEL` (defaults to `gemma4:12b`). Install `backend/requirements-ai.txt` for local Chroma vector retrieval and pull `nomic-embed-text` for embeddings. Without Chroma, the coach uses the latest five account-specific records. The model is required for chat; requests return a clear error when it is unavailable. The coach never sends data to a cloud fallback.
+Run [Ollama](https://docs.ollama.com/) locally and install a model matching `ATHLETE_OLLAMA_MODEL` (defaults to `gemma4:12b`). Install `backend/requirements-ai.txt` for local Chroma vector retrieval and pull `nomic-embed-text` for embeddings. If Chroma or its embedding model is unavailable, the coach uses the latest five account-specific records. The chat model is required; requests return a clear error when it is unavailable. The coach never sends data to a cloud fallback.
 
 For voice transcription and synthesis, install `backend/requirements-voice.txt`, install the desired faster-whisper model on the same machine in advance, and install the system speech dependency required by Kokoro (for example `espeak-ng`). Voice recordings are discarded after transcription. Browser microphone permission is requested only when you choose Dictate.
 
