@@ -20,6 +20,7 @@ Review the current `main` branch of `test3457890/hybrid-athlete-os` against the 
 - Offline storage requires explicit opt-in and a separate passphrase. Verify that offline entries are encrypted, account-scoped, and idempotent on replay.
 - Free/Pro is server enforced for coach usage. Stripe web checkout requires credentials and signed webhook events before the app enables payments. Reject client-side entitlement changes, webhook replay/out-of-order changes, mismatched customers, and incorrect price IDs. Native store purchases and receipt verification are still missing.
 - Live Form Lab and Pro video review use a browser-downloaded MediaPipe model; confirm camera tracks stop and uploaded video object URLs are revoked when leaving the screen. Verify three exercise cues against real movement with expert review before calling them form correction.
+- Camera access and model startup have time limits and cleanup after late responses. Check visibility-change shutdown on real Android and iOS WebViews; CI tests the asynchronous disposal logic without physical camera hardware.
 
 ## Current implementation gaps
 

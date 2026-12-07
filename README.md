@@ -4,6 +4,8 @@ Local training app in active development. The FastAPI backend has SQLite account
 
 The **Form Lab** runs MediaPipe Pose Landmarker in your browser for live camera squat, push-up and lunge estimates. It counts visible complete down/up movements using a side view and two stable frames per position. Uploaded video review is a Pro entitlement; playback shows a local movement count, a visible-frame tally and observed timestamps. Seeking resets the analysis; missed or obscured reps are not counted. Files and camera frames remain on your device. These 2D estimates cannot certify proper form or prevent injury. The model and WebAssembly download from Google and jsDelivr on first use; a working connection is required then. The Free plan includes 10 local coach messages each UTC week and live Form Lab. Pro adds unlimited local coach messages and uploaded video review; it still requires a running local Ollama model for chat. Free members can use all other existing logs and workouts.
 
+The live camera stops when the app is sent to the background or you leave Form Lab. Camera permission and model loading have time limits; late camera/model resources are released if a request finishes after its timeout.
+
 **Pro launch price proposal:** $7.99 per month or $59.99 per year. Prices shown in the app are suggestions until you create your own billing accounts and matching products. Web checkout is disabled until the Stripe credentials, prices, webhook secret and production web origin are supplied. Native App Store and Play Store subscriptions are not implemented; neither account exists yet. The web checkout does not appear inside native wrappers.
 
 [View screenshots of the app](docs/screenshots/README.md) captured with disposable demo data.
