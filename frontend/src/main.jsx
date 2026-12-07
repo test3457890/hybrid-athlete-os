@@ -125,7 +125,7 @@ function App() {
         <div className="mb-12">
           <p className="mb-3 text-sm font-semibold uppercase tracking-[.2em] text-[#e5a74c]">Your workspace</p>
           <h1 className="text-4xl font-semibold md:text-5xl">Welcome, {user.username}.</h1>
-          <p className="mt-4 max-w-xl text-[#bcb4a5]">Account ready. The training modules below are planned for upcoming phases.</p>
+          <p className="mt-4 max-w-xl text-[#bcb4a5]">Choose a module below to log training, plan meals, and track readiness.</p>
         </div>
         <div className="grid gap-4 md:grid-cols-2">
           {panels.map(panel => <section key={panel.title} className="rounded-2xl border border-[#3b372d] bg-[#24231f] p-7">
