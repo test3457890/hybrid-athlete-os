@@ -9,8 +9,8 @@
     "preview": "vite preview",
     "test:e2e": "playwright test",
     "test:form": "node --test src/formMetrics.test.mjs src/apiUrl.test.mjs",
-    "native:android": "npm run build && npx cap sync android && node scripts/native-permissions.mjs android",
-    "native:ios": "npm run build && npx cap sync ios && node scripts/native-permissions.mjs ios"
+    "native:android": "node scripts/build-native.mjs android",
+    "native:ios": "node scripts/build-native.mjs ios"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "1.3.0",
