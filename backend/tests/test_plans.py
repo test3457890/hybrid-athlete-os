@@ -1,6 +1,9 @@
 """Membership checks must be enforced on the server, not by UI state."""
 import sqlite3
 import time
+import json
+import sys
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -61,3 +64,48 @@ def test_entitlement_requires_matching_provider_price(member, monkeypatch):
         assert tier(db, user_id) == 'pro'
         db.execute('UPDATE subscriptions SET current_period_end=? WHERE user_id=?', (int(time.time()) - 1, user_id))
         assert tier(db, user_id) == 'free'
+
+
+def test_signed_webhook_controls_entitlement(member, monkeypatch):
+    client, headers, path = member
+    for name, value in {
+        'ATHLETE_STRIPE_SECRET_KEY': 'sk_test_example',
+        'ATHLETE_STRIPE_WEBHOOK_SECRET': 'whsec_example',
+        'ATHLETE_STRIPE_PRICE_MONTHLY': 'price_monthly_example',
+        'ATHLETE_STRIPE_PRICE_YEARLY': 'price_yearly_example',
+        'ATHLETE_WEB_ORIGIN': 'https://athlete.example',
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    class InvalidSignature(Exception):
+        pass
+
+    def verify(raw, signature, secret):
+        if signature != 'test-valid-signature' or secret != 'whsec_example':
+            raise InvalidSignature()
+        return json.loads(raw)
+
+    monkeypatch.setitem(sys.modules, 'stripe', SimpleNamespace(
+        Webhook=SimpleNamespace(construct_event=verify),
+        error=SimpleNamespace(SignatureVerificationError=InvalidSignature)))
+    with sqlite3.connect(path) as db:
+        user_id = db.execute('SELECT id FROM users WHERE username=?', ('admin',)).fetchone()[0]
+    event = {'type': 'customer.subscription.updated', 'created': int(time.time()),
+             'data': {'object': {
+                 'id': 'sub_example', 'customer': 'cus_example', 'status': 'active',
+                 'metadata': {'athlete_user_id': str(user_id)},
+                 'items': {'data': [{'price': {'id': 'price_monthly_example'},
+                                     'current_period_end': int(time.time()) + 86400}]}}}}
+    url = '/api/plans/stripe/webhook'
+    assert client.post(url, json=event).status_code == 400
+    assert client.get('/api/plans', headers=headers).json()['tier'] == 'free'
+    signed = {'stripe-signature': 'test-valid-signature'}
+    assert client.post(url, json=event, headers=signed).status_code == 200
+    assert client.get('/api/plans', headers=headers).json()['tier'] == 'pro'
+    deleted = {**event, 'created': event['created'] + 1, 'type': 'customer.subscription.deleted',
+               'data': {'object': {**event['data']['object'], 'status': 'canceled'}}}
+    assert client.post(url, json=deleted, headers=signed).status_code == 200
+    assert client.get('/api/plans', headers=headers).json()['tier'] == 'free'
+    # Replayed older updates must not restore an expired subscription.
+    assert client.post(url, json=event, headers=signed).status_code == 200
+    assert client.get('/api/plans', headers=headers).json()['tier'] == 'free'
