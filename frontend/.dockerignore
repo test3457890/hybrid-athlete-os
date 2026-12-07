@@ -1,0 +1,12 @@
+.git
+.env
+.env.*
+*.db
+*.sqlite*
+node_modules
+dist
+android
+ios
+public/pose
+test-results
+playwright-report
