@@ -42,7 +42,8 @@ def tier(db, user_id):
     prices = {value for key in ('ATHLETE_STRIPE_PRICE_MONTHLY', 'ATHLETE_STRIPE_PRICE_YEARLY')
               if (value := os.environ.get(key))}
     if (row and prices and row['status'] in ('active', 'trialing') and row['price_id'] in prices and
-            (row['current_period_end'] is None or row['current_period_end'] > datetime.now(UTC).timestamp())):
+            row['current_period_end'] is not None and
+            row['current_period_end'] > datetime.now(UTC).timestamp()):
         return 'pro'
     return 'free'
 

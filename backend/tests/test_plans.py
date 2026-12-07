@@ -1,5 +1,6 @@
 """Membership checks must be enforced on the server, not by UI state."""
 import sqlite3
+import time
 
 import pytest
 from fastapi import HTTPException
@@ -48,8 +49,8 @@ def test_entitlement_requires_matching_provider_price(member, monkeypatch):
     _, _, path = member
     with sqlite3.connect(path) as db:
         user_id = db.execute('SELECT id FROM users WHERE username=?', ('admin',)).fetchone()[0]
-        db.execute("INSERT INTO subscriptions(user_id,status,price_id) VALUES(?, 'active', ?)",
-                   (user_id, 'unexpected-price'))
+        db.execute("INSERT INTO subscriptions(user_id,status,price_id,current_period_end) VALUES(?, 'active', ?, ?)",
+                   (user_id, 'unexpected-price', int(time.time()) + 86400))
         db.commit()
     with sqlite3.connect(path) as db:
         db.row_factory = sqlite3.Row
@@ -58,3 +59,5 @@ def test_entitlement_requires_matching_provider_price(member, monkeypatch):
         assert tier(db, user_id) == 'free'
         db.execute('UPDATE subscriptions SET price_id=? WHERE user_id=?', ('approved-price', user_id))
         assert tier(db, user_id) == 'pro'
+        db.execute('UPDATE subscriptions SET current_period_end=? WHERE user_id=?', (int(time.time()) - 1, user_id))
+        assert tier(db, user_id) == 'free'
