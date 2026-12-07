@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from .service_http import direct_http, local_service
 from .database import connect
-from .privacy import choice, optional_access, remember, require
+from .privacy import choice, chroma_client, optional_access, remember, require
 from .plans import reserve_coach_request, release_coach_request
 
 
@@ -42,9 +42,7 @@ def retrieve_locked(db, user_id, prompt):
     if not rows:
         return []
     try:
-        import chromadb
-        chroma_dir = os.environ.get("ATHLETE_CHROMA_PATH", "data/chroma")
-        collection = chromadb.PersistentClient(path=chroma_dir).get_or_create_collection(
+        collection = chroma_client().get_or_create_collection(
             f"user_memory_{user_id}"
         )
         known = set(collection.get(ids=[str(row["id"]) for row in rows])["ids"])

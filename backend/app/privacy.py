@@ -56,13 +56,21 @@ def remember(db, user_id, kind, record_id, text):
         )
 
 
+def chroma_client():
+    import chromadb
+
+    return chromadb.PersistentClient(
+        path=os.environ.get("ATHLETE_CHROMA_PATH", "data/chroma"),
+        settings=chromadb.Settings(anonymized_telemetry=False),
+    )
+
+
 def remove_vectors(user_id):
     path = Path(os.environ.get("ATHLETE_CHROMA_PATH", "data/chroma"))
     if not path.exists():
         return
     try:
-        import chromadb
-        client = chromadb.PersistentClient(path=str(path))
+        client = chroma_client()
         name = f"user_memory_{user_id}"
         if any(getattr(item, "name", item) == name for item in client.list_collections(limit=None)):
             client.delete_collection(name)

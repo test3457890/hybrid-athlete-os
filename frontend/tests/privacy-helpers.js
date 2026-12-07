@@ -8,7 +8,7 @@ export async function enableChoices(page, ...labels) {
     if (await choice.isChecked()) continue
     const response = page.waitForResponse(result => result.request().method() === 'PUT' &&
       result.url().includes('/api/privacy/'))
-    await choice.check()
+    await choice.click()
     expect((await response).status()).toBe(200)
     await expect(choice).toBeChecked()
   }

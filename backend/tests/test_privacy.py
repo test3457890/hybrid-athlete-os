@@ -2,7 +2,6 @@ import importlib
 import io
 import json
 import os
-import sys
 import zipfile
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -101,9 +100,10 @@ def test_memory_can_be_disabled_independently_of_chat(accounts, monkeypatch, tmp
     assert "Remember this question" in client.get("/api/coach/export", headers=headers).json()["jsonl"]
     vectors = {f"user_memory_{owner_id}", "user_memory_999"}
     (tmp_path / "chroma").mkdir()
-    monkeypatch.setitem(sys.modules, "chromadb", SimpleNamespace(PersistentClient=lambda **kwargs: SimpleNamespace(
+    from app import privacy
+    monkeypatch.setattr(privacy, "chroma_client", lambda: SimpleNamespace(
         list_collections=lambda **kwargs: list(vectors), delete_collection=vectors.remove,
-    )))
+    ))
     assert client.put("/api/privacy/ai_memory", headers=headers, json={
         "enabled": False, "revision": 1,
     }).status_code == 200
@@ -130,9 +130,10 @@ def test_delete_account_preserves_other_owner_and_old_token_cannot_reconnect(acc
             (folder / "sample.png").write_bytes(b"test")
     vectors = {f"user_memory_{admin_id}", f"user_memory_{friend_id}"}
     (tmp_path / "chroma").mkdir()
-    monkeypatch.setitem(sys.modules, "chromadb", SimpleNamespace(PersistentClient=lambda **kwargs: SimpleNamespace(
+    from app import privacy
+    monkeypatch.setattr(privacy, "chroma_client", lambda: SimpleNamespace(
         list_collections=lambda **kwargs: list(vectors), delete_collection=vectors.remove,
-    )))
+    ))
     response = client.get("/api/export/archive.zip", headers=friend)
     archive = zipfile.ZipFile(io.BytesIO(response.content))
     backup = json.loads(archive.read("backup.json"))["data"]
