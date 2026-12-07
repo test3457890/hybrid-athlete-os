@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test'
 const destination = '../docs/screenshots'
 async function showWorkspace(page) {
   await page.locator('nav[aria-label="Workspace sections"]').evaluate(element => {
-    window.scrollTo(0, element.getBoundingClientRect().top + window.scrollY - 95)
+    window.scrollTo(0, element.getBoundingClientRect().top + window.scrollY - 20)
   })
 }
 
