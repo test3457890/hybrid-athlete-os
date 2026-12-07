@@ -7,6 +7,11 @@ from datetime import date
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from .privacy import optional_access
+
+
+from .service_http import direct_http
+
 
 class GarminPreview(BaseModel):
     api_key: str = Field(min_length=10, max_length=1000)
@@ -20,7 +25,7 @@ def garmin_preview(api_key, day):
         data=b"", headers={"Authorization": f"ApiKey {api_key}"}, method="POST",
     )
     try:
-        with urllib.request.urlopen(token_request, timeout=12) as response:
+        with direct_http.open(token_request, timeout=12) as response:
             token_data = response.read(10000).decode().strip()
         try:
             token = json.loads(token_data)
@@ -40,16 +45,20 @@ def garmin_preview(api_key, day):
         result = {}
         for name, path in paths.items():
             request = urllib.request.Request(base + path, headers={"Authorization": f"Bearer {token}"})
-            with urllib.request.urlopen(request, timeout=12) as response:
+            with direct_http.open(request, timeout=12) as response:
                 result[name] = json.loads(response.read(2_000_000))
         return result
     except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError) as error:
         raise HTTPException(502, "Garmin Personal API request failed; check the key and date") from error
 
 
+
 def mount(app, current_user):
+    wearables_access = optional_access(current_user, "wearables")
+
+
     @app.post("/api/wearables/garmin/preview")
-    def preview(item: GarminPreview, user=Depends(current_user)):
+    def preview(item: GarminPreview, user=Depends(wearables_access)):
         # No API key or bearer token is saved. User must explicitly provide the key for each preview.
         return {"date": item.date.isoformat(), "provider": "garmin_personal",
                 "data": garmin_preview(item.api_key, item.date.isoformat()),

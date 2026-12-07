@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from .database import connect, database_path
+from .privacy import optional_access, remember, require
 
 
 class CheckIn(BaseModel):
@@ -31,11 +32,16 @@ def recovery_alert(body_battery, rhr, baseline):
     return reasons
 
 
+
 def mount(app, current_user):
+    readiness_access = optional_access(current_user, "readiness")
+
+
     @app.post("/api/readiness", status_code=201)
-    def add_checkin(item: CheckIn, user=Depends(current_user)):
+    def add_checkin(item: CheckIn, user=Depends(readiness_access)):
         with connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            require(db, user["id"], "readiness", user["privacy_revision"])
             if item.client_entry_id:
                 existing = db.execute("SELECT id FROM readiness_logs WHERE user_id=? AND client_entry_id=?",
                                       (user["id"], item.client_entry_id)).fetchone()
@@ -52,8 +58,7 @@ def mount(app, current_user):
                 (user["id"], item.date.isoformat(), item.rhr_7d, item.body_battery,
                  item.sleep_score, item.energy_1_to_10, json.dumps(item.activity_tags),
                  "recovery" if reasons else "normal", item.client_entry_id)).lastrowid
-            db.execute("INSERT OR IGNORE INTO memory_entries(user_id,source_type,source_id,text) VALUES(?,?,?,?)",
-                       (user["id"], "readiness", checkin_id, f"Readiness {item.date}: energy {item.energy_1_to_10}"))
+            remember(db, user["id"], "readiness", checkin_id, f"Readiness {item.date}: energy {item.energy_1_to_10}")
         return {"id": checkin_id, "alert_reasons": reasons, "rhr_baseline_14d": baseline}
 
     @app.get("/api/readiness")
@@ -64,7 +69,7 @@ def mount(app, current_user):
         return [dict(row) for row in rows]
 
     @app.post("/api/readiness/import-csv")
-    async def import_csv(request: Request, user=Depends(current_user)):
+    async def import_csv(request: Request, user=Depends(readiness_access)):
         raw = await request.body()
         if not raw or len(raw) > 200_000:
             raise HTTPException(413, "CSV must be under 200 KB")
@@ -81,9 +86,11 @@ def mount(app, current_user):
                               rhr_7d=row.get("rhr_7d") or None,
                               body_battery=row.get("body_battery") or None,
                               sleep_score=row.get("sleep_score") or None) for row in rows]
-        except (UnicodeError, ValueError, TypeError, KeyError) as error:
-            raise HTTPException(422, f"Invalid CSV: {error}") from None
+        except (UnicodeError, ValueError, TypeError, KeyError):
+            raise HTTPException(422, "Invalid readiness CSV. Check the headers and each field.") from None
         with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            require(db, user["id"], "readiness", user["privacy_revision"])
             for item in entries:
                 db.execute("""INSERT INTO readiness_logs
                    (user_id,date,source_provider,rhr_7d,body_battery,sleep_score,energy_1_to_10,activity_tags_json)
@@ -97,7 +104,8 @@ def mount(app, current_user):
         # Keep ownership filters explicit; do not export tokens, password hashes or other users' records.
         with connect() as db:
             tables = ("users", "exercises", "workout_sessions", "meal_presets", "food_logs",
-                      "readiness_logs", "event_fueling_plans", "photo_food_scans", "coaching_messages")
+                      "readiness_logs", "event_fueling_plans", "photo_food_scans", "coaching_messages",
+                      "memory_entries", "privacy_choices", "ai_usage")
             data = {}
             for table in tables:
                 rows = db.execute(f"SELECT * FROM {table} WHERE {'id' if table == 'users' else 'user_id'}=?",
@@ -105,6 +113,20 @@ def mount(app, current_user):
                 data[table] = [dict(row) for row in rows]
             for row in data["users"]:
                 row.pop("password_hash", None)
+            for row in data["photo_food_scans"]:
+                row.pop("image_path", None)
+            data["subscriptions"] = [dict(row) for row in db.execute(
+                """SELECT provider,customer_id,subscription_id,status,price_id,current_period_end,updated_at
+                   FROM subscriptions WHERE user_id=?""", (user["id"],)
+            )]
+            data["squad_members"] = [dict(row) for row in db.execute(
+                """SELECT squad_id,role,share_workouts_bool,share_streaks_bool
+                   FROM squad_members WHERE user_id=?""", (user["id"],)
+            )]
+            data["squad_events"] = [dict(row) for row in db.execute(
+                """SELECT id,squad_id,title,event_date,event_type,created_at
+                   FROM squad_events WHERE created_by_user_id=?""", (user["id"],)
+            )]
             ids = [row["id"] for row in data["workout_sessions"]]
             data["workout_sets"] = []
             for session_id in ids:

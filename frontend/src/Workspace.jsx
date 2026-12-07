@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
 import FormLab from './FormLab.jsx'
+import PrivacyCenter, { choices } from './PrivacyCenter.jsx'
 
 const day = () => {
   const date = new Date()
@@ -8,8 +9,57 @@ const day = () => {
     String(date.getDate()).padStart(2, '0')].join('-')
 }
 
-export default function Workspace({ api, user }) {
+export default function Workspace({ api, user, onDeleted }) {
   const [section, setSection] = useState('training')
+  const [privacy, setPrivacy] = useState(null)
+  const voiceSession = useRef(null)
+  const choiceRequest = useRef(0)
+  const enabled = purpose => privacy?.[purpose]?.enabled === true
+  const sectionPurpose = { nutrition: 'nutrition', readiness: 'readiness', squads: 'squads', coach: 'coach' }[section]
+  const showSection = !sectionPurpose || enabled(sectionPurpose)
+
+  async function reloadPrivacy() {
+    const ticket = ++choiceRequest.current
+    try {
+      const next = await api('/api/privacy')
+      if (ticket === choiceRequest.current) setPrivacy(next)
+    } catch (error) {
+      if (ticket === choiceRequest.current) setPrivacy(null)
+      throw error
+    }
+  }
+
+  useEffect(() => {
+    const reload = () => reloadPrivacy().catch(() => {})
+    reload()
+    window.addEventListener('focus', reload)
+    const interval = setInterval(reload, 15000)
+    return () => {
+      choiceRequest.current++
+      window.removeEventListener('focus', reload)
+      clearInterval(interval)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (section !== 'coach' || !enabled('coach') || !enabled('voice')) return
+    function cancelRecording() {
+      const active = voiceSession.current
+      voiceSession.current = null
+      if (!active) return
+      clearTimeout(active.timer)
+      active.controller.abort()
+      active.stream?.getTracks().forEach(track => track.stop())
+      setRecording(false)
+    }
+    function onVisibility() { if (document.hidden) cancelRecording() }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      cancelRecording()
+    }
+  }, [section, privacy?.coach?.revision, privacy?.voice?.revision, enabled('coach'), enabled('voice')])
+
   const [exercises, setExercises] = useState([])
   const [videos, setVideos] = useState([])
   const [templates, setTemplates] = useState({})
@@ -138,7 +188,7 @@ export default function Workspace({ api, user }) {
   const videoFor = name => videos.find(v => v.exercise.toLowerCase() === name.toLowerCase())
   async function scanPhoto(event) {
     const file = event.target.files?.[0]
-    if (!file) return
+    if (!file || !enabled('photos')) return
     if (file.size > 8_000_000) { setMessage('Image must be under 8 MB.'); return }
     setScan(null)
     setReviewedLabel(false)
@@ -155,40 +205,61 @@ export default function Workspace({ api, user }) {
     })
   }
   async function recordQuestion() {
+    if (!enabled('voice') || voiceSession.current) return
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
       setMessage('Microphone recording is unavailable in this browser.')
       return
     }
     setMessage('')
+    const active = { controller: new AbortController() }
+    voiceSession.current = active
+    setRecording(true)
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (voiceSession.current !== active) { stream.getTracks().forEach(track => track.stop()); return }
+      active.stream = stream
       const chunks = []
       const recorder = new MediaRecorder(stream)
       recorder.ondataavailable = e => chunks.push(e.data)
       recorder.onstop = async () => {
         stream.getTracks().forEach(track => track.stop())
-        setRecording(false)
+        if (voiceSession.current !== active) return
         try {
           const audio = new Blob(chunks, { type: recorder.mimeType })
           const transcript = await api('/api/voice/transcribe', {
-            method: 'POST', headers: { 'Content-Type': audio.type }, body: audio,
+            method: 'POST', headers: { 'Content-Type': audio.type }, body: audio, signal: active.controller.signal,
           })
-          setQuestion(transcript.transcript)
-        } catch (error) { setMessage(error.message) }
+          if (voiceSession.current === active) setQuestion(transcript.transcript)
+        } catch (error) { if (voiceSession.current === active) setMessage(error.message) }
+        finally {
+          if (voiceSession.current === active) { voiceSession.current = null; setRecording(false) }
+        }
       }
       recorder.start()
-      setRecording(true)
-      setTimeout(() => { if (recorder.state === 'recording') recorder.stop() }, 10000)
-    } catch (error) { setMessage(error.message) }
+      active.timer = setTimeout(() => { if (recorder.state === 'recording') recorder.stop() }, 10000)
+    } catch (error) {
+      active.stream?.getTracks().forEach(track => track.stop())
+      if (voiceSession.current === active) {
+        voiceSession.current = null
+        setMessage(error.message)
+        setRecording(false)
+      }
+    }
   }
   return <div className="workspace mt-12">
     <nav aria-label="Workspace sections" className="workspace-nav mb-8 flex flex-wrap gap-2">
-      {['training', 'nutrition', 'form lab', 'squads', 'readiness', 'coach', 'plans', 'settings'].map(name =>
+      {['training', 'nutrition', 'form lab', 'squads', 'readiness', 'coach', 'plans', 'settings', 'privacy center'].map(name =>
         <button key={name} onClick={() => setSection(name)}
           aria-current={section === name ? 'page' : undefined}
           className={`workspace-nav-item rounded-xl px-5 py-3 text-sm font-semibold capitalize ${section === name ? 'active bg-[#e5a74c] text-[#201a11]' : 'border border-[#504a3e] text-[#d5cbb9]'}`}>{name}</button>)}
     </nav>
     {message && <p role="alert" className="mb-5 rounded-xl bg-[#49302b] p-4 text-[#ffd3bd]">{message}</p>}
+    {section === 'privacy center' && <PrivacyCenter api={api} privacy={privacy} reload={reloadPrivacy} user={user} onDeleted={onDeleted} />}
+    {!showSection && <section className="box">
+      <h2 className="text-xl font-semibold">{choices[sectionPurpose][0]}</h2>
+      <p className="my-3">{choices[sectionPurpose][1]}</p>
+      <button className="btn" onClick={() => setSection('privacy center')}>Review choices in the Privacy Center</button>
+    </section>}
     {section === 'form lab' && <FormLab canUpload={membership?.tier === 'pro'} />}
     {section === 'plans' && <section aria-label="Membership plans" className="plan-section">
       <div className="plan-heading"><div><p className="eyebrow">MEMBERSHIP</p><h2>Train on your terms.</h2>
@@ -212,7 +283,7 @@ export default function Workspace({ api, user }) {
           </div> : <p className="plan-footnote">Subscriptions are coming soon. Prices are proposals until billing is connected.</p>}
         </article>
       </div>
-      <p className="plan-disclosure">AI coaching requires your own running Ollama server. Form analysis needs a model download on first use. Native app subscriptions require store billing and are not available yet.</p>
+      <p className="plan-disclosure">Coach uses Ollama on the configured training server. Form Lab needs pose assets from this app. Test web checkout sends Stripe an account reference and plan. Stripe handles the payment details. Live and native payments are unavailable.</p>
     </section>}
     {section === 'training' && <div className="grid gap-6 lg:grid-cols-2">
       <section className="box">
@@ -269,13 +340,13 @@ export default function Workspace({ api, user }) {
         </div>}
       </section>
       <section className="box lg:col-span-2"><h2 className="text-2xl font-semibold">Exercise library & demonstrations</h2>
-        <p className="mt-2 text-sm text-[#bcb4a5]">External instructional videos are linked to their original publishers. Video access requires internet.</p>
+        <p className="mt-2 text-sm text-[#bcb4a5]">External instructional videos are linked to their original publishers. Opening a link sends your visit to YouTube, which handles its own cookies and account activity.</p>
         <div className="mt-5 grid gap-3 md:grid-cols-2">
           {exercises.map(e => <div key={e.id} className="rounded-xl border border-[#504a3e] p-4">
             <p className="font-semibold">{e.name} <span className="text-sm font-normal text-[#bcb4a5]">· {e.category}</span></p>
             {e.equipment_notes && <p className="mt-1 text-sm text-[#bcb4a5]">{e.equipment_notes}</p>}
             {videoFor(e.name) && <a className="mt-3 inline-block text-sm text-[#e5a74c] underline" href={videoFor(e.name).url} target="_blank" rel="noopener noreferrer">{videoFor(e.name).title} · {videoFor(e.name).creator} ↗</a>}
-            <button className="mt-3 block text-sm text-[#e5a74c] underline" onClick={() => action(async () => {
+            <button disabled={!enabled('visuals')} className="mt-3 block text-sm text-[#e5a74c] underline" onClick={() => action(async () => {
               const output = await api('/api/visuals', { method: 'POST', body: JSON.stringify({
                 kind: 'exercise', prompt: `Illustration of ${e.name} exercise; neutral anatomical guide without labels`,
               }) })
@@ -287,13 +358,13 @@ export default function Workspace({ api, user }) {
           {videos.filter(v => !exercises.some(e => e.name === v.exercise)).map(v =>
             <a key={v.exercise} className="rounded-xl border border-[#504a3e] p-4 text-[#e5a74c] underline" target="_blank" rel="noopener noreferrer" href={v.url}>{v.exercise}: {v.title} · {v.creator} ↗</a>)}
         </div>
-        {generated && <div className="mt-6"><p className="mb-2 text-sm text-[#e5a74c]">Generated illustration · {generated.name}. Verify form independently.</p>
+        {generated && <div className="mt-6"><p className="mb-2 text-sm text-[#e5a74c]">Generated illustration · {generated.name}. Use a qualified instructor for technique feedback.</p>
           <img src={generated.url} alt={`Generated illustration for ${generated.name}`} className="max-w-sm rounded-xl" /></div>}
         <h3 className="mt-8 text-lg font-semibold">Recent sessions</h3>
         {workouts.slice(0, 5).map(w => <p key={w.id} className="mt-2 text-sm text-[#bcb4a5]">{w.date} · {w.split_type} · {w.completed_at ? 'Complete' : 'In progress'}</p>)}
       </section>
     </div>}
-    {section === 'nutrition' && <div className="grid gap-6 lg:grid-cols-2">
+    {section === 'nutrition' && showSection && <div className="grid gap-6 lg:grid-cols-2">
       <section className="box">
         <h2 className="text-2xl font-semibold">Food log</h2>
         <p className="mt-2 text-sm text-[#bcb4a5]">Read the full package label and cross-contact warning before logging. Text matching cannot confirm a food is safe.</p>
@@ -318,7 +389,7 @@ export default function Workspace({ api, user }) {
         {food.slice(0, 5).map(f => <p className="mt-2 text-sm text-[#bcb4a5]" key={f.id}>{f.date} · {f.meal_name} · {f.calories} kcal</p>)}
         <h3 className="mt-8 font-semibold">Photo estimate</h3>
         <p className="mt-2 text-sm text-[#bcb4a5]">Local model required. Photos cannot establish ingredients or allergy safety.</p>
-        <input className="mt-4 block max-w-full text-sm" type="file" accept="image/png,image/jpeg" onChange={scanPhoto} />
+        <input disabled={!enabled('photos')} className="mt-4 block max-w-full text-sm" type="file" accept="image/png,image/jpeg" onChange={scanPhoto} />
         {scan && <div className="mt-4 rounded-xl bg-[#171715] p-4 text-sm">
           <p>Model suggests: {scan.items.join(', ') || 'Unknown'}.</p>
           <p>Estimated calories: {scan.estimated.calories_min ?? '?'}–{scan.estimated.calories_max ?? '?'}.</p>
@@ -382,7 +453,7 @@ export default function Workspace({ api, user }) {
         </div>}
       </section>
     </div>}
-    {section === 'squads' && <div className="grid gap-6 lg:grid-cols-2">
+    {section === 'squads' && showSection && <div className="grid gap-6 lg:grid-cols-2">
       <section className="box">
         <h2 className="text-2xl font-semibold">Training squads</h2>
         <p className="mt-2 text-sm text-[#bcb4a5]">Only completed workouts you explicitly opt in to share appear in a squad feed.</p>
@@ -440,7 +511,7 @@ export default function Workspace({ api, user }) {
         {groupAnswer && <p className="mt-5 whitespace-pre-wrap rounded-xl bg-[#171715] p-4 text-sm">{groupAnswer}</p>}
       </section>}
     </div>}
-    {section === 'readiness' && <div className="grid gap-6 lg:grid-cols-2">
+    {section === 'readiness' && showSection && <div className="grid gap-6 lg:grid-cols-2">
       <section className="box">
         <h2 className="text-2xl font-semibold">Daily check-in</h2>
         <p className="mt-2 text-sm text-[#bcb4a5]">Manual values are private to your account. Alerts are planning cues, not a diagnosis.</p>
@@ -498,6 +569,7 @@ export default function Workspace({ api, user }) {
             setMessage(`Imported ${result.imported} check-ins.`)
           })
         }} />
+        {enabled('wearables') && <>
         <h3 className="mt-8 font-semibold">Garmin Personal API preview</h3>
         <p className="mt-2 text-sm text-[#bcb4a5]">Your own Personal API key is used once to view today's raw data. The app does not save the key or automatically turn the response into a check-in.</p>
         <label className="mt-4 block text-sm">Personal API key<input className="field" type="password" autoComplete="off" value={garminKey} onChange={e => setGarminKey(e.target.value)} /></label>
@@ -510,11 +582,13 @@ export default function Workspace({ api, user }) {
           } finally { setGarminKey('') }
         })}>Preview my Garmin data</button>
         {garminData && <pre className="mt-4 max-h-64 overflow-auto rounded-xl bg-[#171715] p-4 text-xs">{JSON.stringify(garminData, null, 2)}</pre>}
+        </>}
       </section>
     </div>}
-    {section === 'coach' && <section className="box max-w-2xl">
+    {section === 'coach' && showSection && <section className="box max-w-2xl">
       <h2 className="text-2xl font-semibold">Local coach</h2>
-      <p className="mt-2 text-sm text-[#bcb4a5]">Requires a local Ollama server and installed model. Responses are generated advice; check important claims independently.</p>
+      <p className="mt-2 text-sm text-[#bcb4a5]">Your question goes to Ollama on the training server. Generated suggestions can be wrong. For injuries, allergy questions or medical advice, ask a qualified professional.</p>
+      {enabled('voice') && <p className="mt-2 text-sm text-[#bcb4a5]">Dictate opens your microphone and sends a short recording to the training server. Speech playback sends the generated answer as text.</p>}
       <form className="mt-6 space-y-4" onSubmit={e => { e.preventDefault(); action(async () => {
         const result = await api('/api/coach/chat', { method: 'POST', body: JSON.stringify({ message: question }) })
         setAnswer(result.answer)
@@ -523,9 +597,9 @@ export default function Workspace({ api, user }) {
         <button className="btn">Ask local coach</button>
       </form>
       <button className="mt-4 rounded-xl border border-[#e5a74c] px-4 py-3 text-sm" onClick={recordQuestion}
-        disabled={recording}>{recording ? 'Recording for up to 10 seconds…' : 'Dictate question with local model'}</button>
+        disabled={recording || !enabled('voice')}>{recording ? 'Recording for up to 10 seconds…' : 'Dictate question with local model'}</button>
       {answer && <div className="mt-7 whitespace-pre-wrap rounded-xl bg-[#171715] p-5 text-sm leading-7"><p className="mb-2 text-xs font-semibold uppercase text-[#e5a74c]">Generated response</p>{answer}</div>}
-      {answer && <button className="mt-4 rounded-xl border border-[#e5a74c] px-4 py-3 text-sm"
+      {answer && enabled('voice') && <button className="mt-4 rounded-xl border border-[#e5a74c] px-4 py-3 text-sm"
         onClick={() => action(async () => {
           const audio = await api('/api/voice/speak', { method: 'POST', body: JSON.stringify({ text: answer.slice(0, 500) }), asBlob: true })
           const url = URL.createObjectURL(audio)
@@ -537,7 +611,7 @@ export default function Workspace({ api, user }) {
     {section === 'settings' && <section className="box max-w-2xl">
       <h2 className="text-2xl font-semibold">Account settings</h2>
       <p className="mt-3 text-sm text-[#bcb4a5]">Your blocked allergens: {profile?.blocked_allergens?.join(', ') || 'None listed'}</p>
-      {user.role === 'member' && <>
+      {user.role === 'member' && enabled('allergens') && <>
         <p className="mt-6 text-sm text-[#bcb4a5]">Replace your blocked allergen list. This changes future checks; review it carefully.</p>
         <label className="mt-4 block text-sm">Complete new list (comma separated)<input className="field" value={allergenText} onChange={e => setAllergenText(e.target.value)} /></label>
         <button className="btn mt-4" onClick={() => action(() => api('/api/profile/allergens', {
@@ -560,7 +634,7 @@ export default function Workspace({ api, user }) {
           })}>Download Ollama Modelfile</button>
         </div>
       </div>
-      <p className="mt-7 text-sm text-[#bcb4a5]">Your private records can be downloaded from the Readiness tab. Generated images and food photos remain on the local server until you delete them.</p>
+      <p className="mt-7 text-sm text-[#bcb4a5]">Download or delete your records in the Privacy Center.</p>
     </section>}
   </div>
 }

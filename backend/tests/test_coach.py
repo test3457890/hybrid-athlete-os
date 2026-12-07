@@ -1,5 +1,5 @@
+from conftest import enable
 import importlib
-import sys
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
@@ -22,6 +22,8 @@ def test_coach_sees_only_owner_history_and_labels_generated_answer(tmp_path, mon
     member = client.post("/api/auth/register", json={"username": "friend",
                          "password": "test member password 123", "invite_code": invite}).json()
     mh = {"Authorization": f"Bearer {member['access_token']}"}
+    enable(client, ah, "coach", "ai_memory")
+    enable(client, mh, "coach", "ai_memory")
     admin_exercise = client.get("/api/exercises", headers=ah).json()[0]
     workout = client.post("/api/workouts", headers=ah,
                           json={"date": "2026-12-06", "split_type": "private upper"}).json()["id"]
@@ -58,8 +60,7 @@ def test_unavailable_optional_embedding_falls_back_to_private_recent_records(tmp
                    (user_id, 'test', 1, 'Private training record'))
     collection = SimpleNamespace(get=lambda **kwargs: {'ids': []})
     client = SimpleNamespace(get_or_create_collection=lambda name: collection)
-    monkeypatch.setitem(sys.modules, 'chromadb',
-                        SimpleNamespace(PersistentClient=lambda **kwargs: client))
+    monkeypatch.setattr(coach, 'chroma_client', lambda: client)
 
     def missing_model(path, payload):
         raise HTTPException(503, 'Embedding model unavailable')

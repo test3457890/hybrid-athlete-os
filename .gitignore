@@ -9,3 +9,7 @@ dist/
 *.db-shm
 *.db-wal
 data/
+
+frontend/public/pose/
+frontend/test-results/
+frontend/playwright-report/

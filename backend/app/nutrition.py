@@ -4,6 +4,8 @@ from datetime import date
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from .privacy import optional_access, remember, require
+
 from .database import connect
 
 ALIASES = {
@@ -80,7 +82,11 @@ def fueling_timeline(duration, is_ruck):
     }
 
 
+
 def mount(app, current_user):
+    nutrition_access = optional_access(current_user, "nutrition")
+
+
     def blocked(user_id):
         with connect() as db:
             row = db.execute("SELECT blocked_allergens_json FROM users WHERE id=?", (user_id,)).fetchone()
@@ -94,8 +100,10 @@ def mount(app, current_user):
         return [dict(item) for item in entries]
 
     @app.put("/api/nutrition/targets")
-    def targets(item: Targets, user=Depends(current_user)):
+    def targets(item: Targets, user=Depends(nutrition_access)):
         with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            require(db, user["id"], "nutrition", user["privacy_revision"])
             db.execute("UPDATE users SET daily_calorie_target=?,daily_protein_target=? WHERE id=?",
                        (item.daily_calorie_target, item.daily_protein_target, user["id"]))
         return item
@@ -113,7 +121,7 @@ def mount(app, current_user):
                            "label_check_required": True} for entry in entries]}
 
     @app.post("/api/nutrition/food", status_code=201)
-    def add_food(item: FoodEntry, user=Depends(current_user)):
+    def add_food(item: FoodEntry, user=Depends(nutrition_access)):
         with connect() as db:
             if item.client_entry_id:
                 existing = db.execute("SELECT id FROM food_logs WHERE user_id=? AND client_entry_id=?",
@@ -127,6 +135,7 @@ def mount(app, current_user):
             raise HTTPException(422, "Confirm the complete ingredient label and cross-contact risk before saving")
         with connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            require(db, user["id"], "nutrition", user["privacy_revision"])
             if item.client_entry_id:
                 existing = db.execute("SELECT id FROM food_logs WHERE user_id=? AND client_entry_id=?",
                                       (user["id"], item.client_entry_id)).fetchone()
@@ -138,8 +147,7 @@ def mount(app, current_user):
                 (user["id"], item.date.isoformat(), item.meal_name, item.calories,
                  item.fluid_ml, item.protein_g, item.carbs_g, item.fat_g, item.ingredients,item.client_entry_id),
             ).lastrowid
-            db.execute("INSERT OR IGNORE INTO memory_entries(user_id,source_type,source_id,text) VALUES(?,?,?,?)",
-                       (user["id"], "food", food_id, f"Meal {item.date}: {item.meal_name}, {item.calories} kcal"))
+            remember(db, user["id"], "food", food_id, f"Meal {item.date}: {item.meal_name}, {item.calories} kcal")
         return {"id": food_id}
 
     @app.get("/api/nutrition/food")
@@ -150,9 +158,14 @@ def mount(app, current_user):
         return [dict(row) for row in rows]
 
     @app.post("/api/nutrition/fueling", status_code=201)
-    def create_plan(item: FuelingRequest, user=Depends(current_user)):
+    def create_plan(item: FuelingRequest, user=Depends(nutrition_access)):
         timeline = fueling_timeline(item.duration_mins, item.is_ruck)
         with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            require(db, user["id"], "nutrition", user["privacy_revision"])
+            if item.squad_id:
+                require(db, user["id"], "squads")
+                require(db, user["id"], "squad_fueling")
             if item.squad_id and not db.execute(
                 "SELECT 1 FROM squad_members WHERE squad_id=? AND user_id=?",
                 (item.squad_id, user["id"]),
@@ -176,7 +189,7 @@ def mount(app, current_user):
         return [{**dict(row), "timeline": json.loads(row["timeline_json"])} for row in rows]
 
     @app.get("/api/squads/{squad_id}/fueling")
-    def group_plans(squad_id: int, user=Depends(current_user)):
+    def group_plans(squad_id: int, user=Depends(optional_access(current_user, "squads"))):
         with connect() as db:
             if not db.execute("SELECT 1 FROM squad_members WHERE squad_id=? AND user_id=?",
                               (squad_id, user["id"])).fetchone():
@@ -185,6 +198,8 @@ def mount(app, current_user):
                 """SELECT p.id,p.event_date,p.event_type,p.duration_mins,p.is_ruck,p.timeline_json,
                           u.username AS created_by
                    FROM event_fueling_plans p JOIN users u ON u.id=p.user_id
+                   JOIN privacy_choices c ON c.user_id=p.user_id AND c.purpose='squad_fueling' AND c.enabled=1
+                   JOIN privacy_choices scope ON scope.user_id=p.user_id AND scope.purpose='squads' AND scope.enabled=1
                    WHERE p.squad_id=? ORDER BY p.event_date DESC,p.id DESC""", (squad_id,),
             ).fetchall()
         return [{"id": row["id"], "event_date": row["event_date"], "event_type": row["event_type"],

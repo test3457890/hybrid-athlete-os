@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { enableChoices } from './privacy-helpers.js'
 
 const destination = '../docs/screenshots'
 async function showWorkspace(page) {
@@ -31,6 +32,7 @@ test('capture public demo screenshots from the running app', async ({ page }) =>
   await showWorkspace(page)
   await page.screenshot({ path: `${destination}/plans.png`, animations: 'disabled' })
 
+  await enableChoices(page, 'Nutrition and fueling logs', 'Readiness check-ins')
   await page.getByRole('button', { name: 'nutrition', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Food log' })).toBeVisible()
   await showWorkspace(page)

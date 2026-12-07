@@ -5,7 +5,7 @@ from pathlib import Path
 
 from pwdlib import PasswordHash
 
-from .database import connect, initialize
+from .database import connect, initialize, next_account_id
 
 EXERCISES = [
  ("Squat", "lower", "Choose a comfortable variation"),
@@ -31,10 +31,8 @@ def seed():
     if not password or len(password) < 12:
         raise ValueError("Set ATHLETE_ADMIN_PASSWORD to at least 12 characters before seeding")
     raw_allergens = os.environ.get("ATHLETE_ADMIN_ALLERGENS")
-    if not raw_allergens:
-        raise ValueError("Set ATHLETE_ADMIN_ALLERGENS to the admin's private comma-separated allergen list")
-    allergens = [item.strip().lower() for item in raw_allergens.split(",") if item.strip()]
-    if not allergens or len(allergens) != len(set(allergens)):
+    allergens = [item.strip().lower() for item in (raw_allergens or "").split(",") if item.strip()]
+    if len(allergens) != len(set(allergens)):
         raise ValueError("ATHLETE_ADMIN_ALLERGENS must contain unique entries")
     private_file = os.environ.get("ATHLETE_BASELINES_FILE")
     personal_exercises = []
@@ -46,19 +44,28 @@ def seed():
             raise ValueError("Invalid private exercise baseline file")
     initialize()
     with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT id FROM users WHERE username=?", (username,)).fetchone()
         if row:
             admin_id = row["id"]
             existing = db.execute("SELECT role,blocked_allergens_json FROM users WHERE id=?", (admin_id,)).fetchone()
             if existing["role"] != "admin":
                 raise ValueError("The admin username belongs to a member")
-            if json.loads(existing["blocked_allergens_json"]) != allergens:
+            withdrawn = db.execute(
+                "SELECT 1 FROM privacy_choices WHERE user_id=? AND purpose='allergens' AND enabled=0",
+                (admin_id,),
+            ).fetchone()
+            if json.loads(existing["blocked_allergens_json"]) != allergens and not withdrawn:
                 raise ValueError("Admin allergen shield already set; change the environment value back")
         else:
-            admin_id = db.execute(
-                "INSERT INTO users(username,password_hash,role,blocked_allergens_json) VALUES(?,?,?,?)",
-                (username, PasswordHash.recommended().hash(password), "admin", json.dumps(allergens)),
-            ).lastrowid
+            admin_id = next_account_id(db)
+            db.execute(
+                "INSERT INTO users(id,username,password_hash,role,blocked_allergens_json) VALUES(?,?,?,?,?)",
+                (admin_id, username, PasswordHash.recommended().hash(password), "admin", json.dumps(allergens)),
+            )
+            if allergens:
+                db.execute("INSERT INTO privacy_choices(user_id,purpose,enabled,revision) VALUES(?,'allergens',1,1)",
+                           (admin_id,))
         for name, category, notes in EXERCISES:
             db.execute("INSERT OR IGNORE INTO exercises(user_id,name,category,equipment_notes) VALUES(?,?,?,?)",
                        (admin_id, name, category, notes))
@@ -71,7 +78,7 @@ def seed():
         for name in ("Coconut oil", "Olive oil"):
             db.execute("UPDATE meal_presets SET calories=120 WHERE user_id=? AND name=? AND calories IS NULL",
                        (admin_id, name))
-    print(f"Admin '{username}' and baseline entries ready.")
+    print("Admin account and baseline entries ready.")
 
 
 if __name__ == "__main__":

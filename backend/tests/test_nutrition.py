@@ -1,3 +1,4 @@
+from conftest import enable
 import importlib
 
 from fastapi.testclient import TestClient
@@ -23,6 +24,8 @@ def test_allergen_isolation_and_fueling(tmp_path, monkeypatch):
     mh = {"Authorization": f"Bearer {member['access_token']}"}
     food = {"date": "2026-12-06", "meal_name": "Sample", "ingredients": "tofu and rice",
             "label_checked": True, "calories": 300}
+    enable(c, ah, "nutrition")
+    enable(c, mh, "nutrition")
     assert c.post("/api/nutrition/food", headers=ah, json=food).status_code == 422
     assert c.post("/api/nutrition/food", headers=mh, json=food).status_code == 201
     offline_food = {**food, "client_entry_id": "offline-food-0001"}

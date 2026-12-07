@@ -10,6 +10,7 @@ from datetime import date
 from fastapi import Depends, HTTPException, Request
 
 from .database import connect
+from .privacy import remember, require
 from .nutrition import allergen_flags
 
 MAX_BACKUP_BYTES = 5_000_000
@@ -66,6 +67,13 @@ def mount(app, current_user):
         try:
             with connect() as db:
                 db.execute("BEGIN IMMEDIATE")
+                for purpose, tables in (
+                    ("nutrition", ("food_logs", "meal_presets", "event_fueling_plans")),
+                    ("readiness", ("readiness_logs",)),
+                    ("ai_memory", ("coaching_messages",)),
+                ):
+                    if any(source[table] for table in tables):
+                        require(db, user["id"], purpose)
                 for table in ("workout_sessions", "food_logs", "readiness_logs", "event_fueling_plans",
                               "photo_food_scans", "coaching_messages"):
                     if db.execute(f"SELECT 1 FROM {table} WHERE user_id=? LIMIT 1", (user["id"],)).fetchone():
@@ -148,8 +156,7 @@ def mount(app, current_user):
                 for table, kind, label in (("workout_sessions", "workout", "Workout"),
                                            ("food_logs", "food", "Meal"), ("readiness_logs", "readiness", "Readiness")):
                     for item in db.execute(f"SELECT id,date FROM {table} WHERE user_id=?", (user["id"],)):
-                        db.execute("INSERT INTO memory_entries(user_id,source_type,source_id,text) VALUES(?,?,?,?)",
-                                   (user["id"], kind, item["id"], f"{label} {item['date']} restored from backup"))
+                        remember(db, user["id"], kind, item["id"], f"{label} {item['date']} restored from backup")
         except (sqlite3.Error, OverflowError, TypeError) as error:
             raise HTTPException(422, "Backup contains invalid or conflicting record values") from error
         return {"restored": {name: len(source[name]) for name in TABLES},

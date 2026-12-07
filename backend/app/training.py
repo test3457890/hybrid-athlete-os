@@ -6,6 +6,8 @@ from datetime import date, datetime, UTC
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from .privacy import optional_access, remember, require
+
 from .database import connect
 
 MODES = {"full_week", "crowded_gym", "travel", "run_circuit"}
@@ -166,7 +168,11 @@ def fatigue_warnings(exercise_count, deltas, prior_accessories=()):
     return warnings
 
 
+
 def mount(app, current_user):
+    squads_access = optional_access(current_user, "squads")
+
+
     def squad_member(db, squad_id, user_id):
         if not db.execute("SELECT 1 FROM squad_members WHERE squad_id=? AND user_id=?",
                           (squad_id, user_id)).fetchone():
@@ -245,9 +251,8 @@ def mount(app, current_user):
                 "INSERT INTO workout_sets(session_id,exercise_id,set_number,weight,reps) VALUES(?,?,1,?,?)",
                 (session_id, exercise["id"], item.weight, item.reps),
             )
-            db.execute("INSERT INTO memory_entries(user_id,source_type,source_id,text) VALUES(?,?,?,?)",
-                       (user["id"], "workout", session_id,
-                        f"Workout {item.date}, {item.split_type}, 1 exercise"))
+            remember(db, user["id"], "workout", session_id,
+                        f"Workout {item.date}, {item.split_type}, 1 exercise")
         return {"id": session_id, "duplicate": False}
 
     @app.post("/api/workouts/offline-session", status_code=201)
@@ -279,14 +284,15 @@ def mount(app, current_user):
                               VALUES(?,?,?,?,?,?)""",
                            (session_id, exercise_id, numbers[exercise_id],
                             set_item.weight, set_item.reps, set_item.rpe))
-            db.execute("INSERT INTO memory_entries(user_id,source_type,source_id,text) VALUES(?,?,?,?)",
-                       (user["id"], "workout", session_id,
-                        f"Workout {item.date}, {item.split_type}, {len(numbers)} exercises, {len(item.sets)} sets"))
+            remember(db, user["id"], "workout", session_id,
+                        f"Workout {item.date}, {item.split_type}, {len(numbers)} exercises, {len(item.sets)} sets")
         return {"id": session_id, "duplicate": False, "sets": len(item.sets)}
 
     @app.post("/api/workouts", status_code=201)
     def create_workout(item: SessionCreate, user=Depends(current_user)):
         with connect() as db:
+            if item.squad_id:
+                require(db, user["id"], "squads")
             if item.squad_id and not db.execute("SELECT 1 FROM squad_members WHERE squad_id=? AND user_id=?",
                                                 (item.squad_id, user["id"])).fetchone():
                 raise HTTPException(403, "Not a squad member")
@@ -339,16 +345,17 @@ def mount(app, current_user):
             warning = bool(warnings)
             db.execute("UPDATE workout_sessions SET volume_warning_triggered=? WHERE id=?",
                        (int(warning), session_id))
-            db.execute("INSERT OR IGNORE INTO memory_entries(user_id,source_type,source_id,text) VALUES(?,?,?,?)",
-                       (user["id"], "workout", session_id,
-                        f"Workout {session['date']}, {session['split_type']}, {count} exercises"))
+            remember(db, user["id"], "workout", session_id,
+                        f"Workout {session['date']}, {session['split_type']}, {count} exercises")
             return {"id": session_id, "exercise_count": count, "volume_warning": warning,
                     "warnings": warnings, "deltas": deltas}
 
     @app.post("/api/squads", status_code=201)
-    def create_squad(item: SquadCreate, user=Depends(current_user)):
+    def create_squad(item: SquadCreate, user=Depends(squads_access)):
         code = secrets.token_urlsafe(20)
         with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            require(db, user["id"], "squads", user["privacy_revision"])
             squad_id = db.execute(
                 "INSERT INTO squads(name,invite_code,created_by_user_id) VALUES(?,?,?)",
                 (item.name, code, user["id"]),
@@ -358,8 +365,10 @@ def mount(app, current_user):
         return {"id": squad_id, "invite_code": code}
 
     @app.post("/api/squads/join")
-    def join_squad(item: SquadJoin, user=Depends(current_user)):
+    def join_squad(item: SquadJoin, user=Depends(squads_access)):
         with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            require(db, user["id"], "squads", user["privacy_revision"])
             squad = db.execute("SELECT id FROM squads WHERE invite_code=?", (item.invite_code,)).fetchone()
             if not squad:
                 raise HTTPException(404, "Invite not found")
@@ -376,8 +385,10 @@ def mount(app, current_user):
         return [dict(row) for row in rows]
 
     @app.put("/api/squads/{squad_id}/sharing")
-    def sharing(squad_id: int, settings: ShareSettings, user=Depends(current_user)):
+    def sharing(squad_id: int, settings: ShareSettings, user=Depends(squads_access)):
         with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            require(db, user["id"], "squads", user["privacy_revision"])
             result = db.execute("UPDATE squad_members SET share_workouts_bool=?,share_streaks_bool=? WHERE squad_id=? AND user_id=?",
                                 (int(settings.share_workouts), int(settings.share_streaks), squad_id, user["id"]))
             if not result.rowcount:
@@ -385,20 +396,21 @@ def mount(app, current_user):
         return settings
 
     @app.get("/api/squads/{squad_id}/feed")
-    def feed(squad_id: int, user=Depends(current_user)):
+    def feed(squad_id: int, user=Depends(squads_access)):
         with connect() as db:
             squad_member(db, squad_id, user["id"])
             rows = db.execute(
                 """SELECT u.username,w.date,w.split_type FROM workout_sessions w
                    JOIN squad_members m ON m.squad_id=w.squad_id AND m.user_id=w.user_id
                    JOIN users u ON u.id=w.user_id
+                   JOIN privacy_choices c ON c.user_id=w.user_id AND c.purpose='squads' AND c.enabled=1
                    WHERE w.squad_id=? AND w.completed_at IS NOT NULL AND m.share_workouts_bool=1
                    ORDER BY w.date DESC,w.id DESC LIMIT 50""", (squad_id,)
             ).fetchall()
         return [dict(row) for row in rows]
 
     @app.get("/api/squads/{squad_id}/leaderboard")
-    def leaderboard(squad_id: int, user=Depends(current_user)):
+    def leaderboard(squad_id: int, user=Depends(squads_access)):
         with connect() as db:
             squad_member(db, squad_id, user["id"])
             rows = db.execute(
@@ -406,6 +418,7 @@ def mount(app, current_user):
                    FROM squad_members m JOIN users u ON u.id=m.user_id
                    LEFT JOIN workout_sessions w ON w.user_id=m.user_id AND w.squad_id=m.squad_id
                      AND w.completed_at IS NOT NULL AND w.date>=date('now','-6 days')
+                   JOIN privacy_choices c ON c.user_id=m.user_id AND c.purpose='squads' AND c.enabled=1
                    WHERE m.squad_id=? AND m.share_workouts_bool=1
                    GROUP BY u.id ORDER BY completed_workouts DESC,u.username""",
                 (squad_id,),
@@ -413,8 +426,10 @@ def mount(app, current_user):
         return [dict(row) for row in rows]
 
     @app.post("/api/squads/{squad_id}/events", status_code=201)
-    def create_event(squad_id: int, item: SquadEvent, user=Depends(current_user)):
+    def create_event(squad_id: int, item: SquadEvent, user=Depends(squads_access)):
         with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            require(db, user["id"], "squads", user["privacy_revision"])
             squad_member(db, squad_id, user["id"])
             event_id = db.execute(
                 "INSERT INTO squad_events(squad_id,created_by_user_id,title,event_date,event_type) VALUES(?,?,?,?,?)",
@@ -423,30 +438,34 @@ def mount(app, current_user):
         return {"id": event_id}
 
     @app.get("/api/squads/{squad_id}/events")
-    def events(squad_id: int, user=Depends(current_user)):
+    def events(squad_id: int, user=Depends(squads_access)):
         with connect() as db:
             squad_member(db, squad_id, user["id"])
             rows = db.execute(
-                "SELECT id,title,event_date,event_type FROM squad_events WHERE squad_id=? ORDER BY event_date DESC,id DESC",
+                "SELECT e.id,e.title,e.event_date,e.event_type FROM squad_events e JOIN privacy_choices c "
+                "ON c.user_id=e.created_by_user_id AND c.purpose='squads' AND c.enabled=1 "
+                "WHERE e.squad_id=? ORDER BY e.event_date DESC,e.id DESC",
                 (squad_id,),
             ).fetchall()
         return [dict(row) for row in rows]
 
     @app.post("/api/squads/{squad_id}/coach")
-    def group_coach(squad_id: int, item: GroupPrompt, user=Depends(current_user)):
+    def group_coach(squad_id: int, item: GroupPrompt, user=Depends(squads_access)):
         from .coach import ollama
         with connect() as db:
+            require(db, user["id"], "coach")
             squad_member(db, squad_id, user["id"])
             shared = db.execute(
                 """SELECT u.username,COUNT(w.id) AS recent_shared_workouts
                    FROM squad_members m JOIN users u ON u.id=m.user_id
                    LEFT JOIN workout_sessions w ON w.user_id=m.user_id AND w.squad_id=m.squad_id
                      AND w.completed_at IS NOT NULL AND w.date>=date('now','-13 days')
+                   JOIN privacy_choices c ON c.user_id=m.user_id AND c.purpose='squads' AND c.enabled=1
                    WHERE m.squad_id=? AND m.share_workouts_bool=1 GROUP BY u.id""",
                 (squad_id,),
             ).fetchall()
         # No medical records, body stats, or unshared workouts are added to the prompt.
-        context = [{"name": row["username"], "shared_workouts": row["recent_shared_workouts"]} for row in shared]
+        context = [row["recent_shared_workouts"] for row in shared]
         output = ollama("/api/chat", {
             "model": os.environ.get("ATHLETE_OLLAMA_MODEL", "gemma4:12b"), "stream": False,
             "messages": [

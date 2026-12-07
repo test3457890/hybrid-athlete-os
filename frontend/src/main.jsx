@@ -33,9 +33,9 @@ async function request(path, options = {}, token) {
 
 const panels = [
   { icon: '▤', title: 'Training', description: 'Modes, workouts, and progress', phase: 'Available now' },
-  { icon: '◉', title: 'Nutrition', description: 'Allergy checked meals and fueling', phase: 'Available now' },
+  { icon: '◉', title: 'Nutrition', description: 'Meal logs, ingredient screening and fueling', phase: 'Available now' },
   { icon: '◇', title: 'Form Lab', description: 'Live pose tracking and video review', phase: 'Live camera on Free' },
-  { icon: '✧', title: 'Coach', description: 'Local Ollama chat with training history', phase: 'Local model required' },
+  { icon: '✧', title: 'Coach', description: 'Optional Ollama chat and memory', phase: 'Local model required' },
   { icon: '⌁', title: 'Readiness', description: 'Private manual check-ins and export', phase: 'Available now' },
 ]
 
@@ -46,7 +46,7 @@ function App() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [inviteCode, setInviteCode] = useState('')
-  const [allergens, setAllergens] = useState('')
+  const [notice, setNotice] = useState('')
   const [issuedInvite, setIssuedInvite] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -55,13 +55,13 @@ function App() {
     event.preventDefault()
     setError('')
     setBusy(true)
+    setNotice('')
     try {
       const result = await request(tab === 'login' ? '/api/auth/login' : '/api/auth/register', {
         method: 'POST',
         body: JSON.stringify(tab === 'login'
           ? { username, password }
-          : { username, password, invite_code: inviteCode,
-              blocked_allergens: allergens.split(',').map(x => x.trim()).filter(Boolean) }),
+          : { username, password, invite_code: inviteCode }),
       })
       setToken(result.access_token)
       setUser(result.user)
@@ -99,7 +99,7 @@ function App() {
         <div>
           <div className="eyebrow mb-6 inline-flex rounded-full border border-[#6b5535] bg-[#30291f] px-4 py-2 text-xs font-semibold tracking-[.18em] text-[#efbd71]">BUILT FOR THE WHOLE ATHLETE</div>
           <h1 className="max-w-xl text-5xl font-semibold leading-[1.08] tracking-tight md:text-7xl">Train with<br/><span className="text-[#e5a74c]">intention.</span></h1>
-          <p className="mt-8 max-w-lg text-lg leading-8 text-[#bcb4a5]">One place for stronger sessions, smarter fueling, and movement you can see. Train with an on-device form lab and a private local coach.</p>
+          <p className="mt-8 max-w-lg text-lg leading-8 text-[#bcb4a5]">One place for stronger sessions, smarter fueling, and movement you can see. Train with an on-device form lab and an optional AI coach.</p>
           {Capacitor.isNativePlatform() && !import.meta.env.VITE_API_BASE_URL &&
             <p role="alert" className="mt-4 rounded-xl bg-[#49302b] p-4 text-[#ffd3bd]">This mobile build needs an HTTPS training server address before you can sign in.</p>}
           <div className="mt-10 flex flex-wrap gap-3 text-sm text-[#d5cbb9]">
@@ -114,14 +114,14 @@ function App() {
               className={`pb-4 capitalize ${tab === item ? 'border-b-2 border-[#e5a74c] font-semibold text-[#e5a74c]' : 'text-[#afa697]'}`}>{item === 'login' ? 'Sign in' : 'Join with invite'}</button>)}
           </div>
           <h2 className="mb-2 text-2xl font-semibold">{tab === 'login' ? 'Welcome back' : 'Create your account'}</h2>
-          <p className="mb-7 text-sm text-[#b2a99a]">{tab === 'login' ? 'Your data stays on your local server.' : 'Ask your admin for a one-time invite code.'}</p>
+          <p className="mb-7 text-sm text-[#b2a99a]">{tab === 'login' ? 'Sign in to the training server configured for this app.' : 'The training server needs a username, password and one-time invite. It stores a password hash and uses these details to authenticate your account. Set optional health choices after signing in.'}</p>
           <form className="space-y-5" onSubmit={submit}>
             <label className="block text-sm text-[#d8cfbd]">Username<input required minLength="3" maxLength="50" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} className="field" /></label>
             <label className="block text-sm text-[#d8cfbd]">Password<input required minLength="12" type="password" autoComplete={tab === 'login' ? 'current-password' : 'new-password'} value={password} onChange={e => setPassword(e.target.value)} className="field" /></label>
             {tab === 'register' && <>
               <label className="block text-sm text-[#d8cfbd]">Invite code<input required value={inviteCode} onChange={e => setInviteCode(e.target.value)} className="field" /></label>
-              <label className="block text-sm text-[#d8cfbd]">Allergens <span className="text-[#a79c8a]">(comma separated)</span><input value={allergens} onChange={e => setAllergens(e.target.value)} placeholder="e.g. sesame, dairy" className="field" /></label>
             </>}
+            {notice && <p role="status">{notice}</p>}
             {error && <p role="alert" className="rounded-xl bg-[#49302b] p-3 text-sm text-[#ffd3bd]">{error}</p>}
             <button disabled={busy} className="w-full rounded-xl bg-[#e5a74c] px-5 py-4 font-semibold text-[#201a11] transition hover:bg-[#f3ba67] disabled:opacity-50">{busy ? 'Working…' : tab === 'login' ? 'Sign in' : 'Create account'}</button>
           </form>
@@ -142,7 +142,9 @@ function App() {
             <p className="mt-6 text-xs font-semibold uppercase tracking-widest text-[#e5a74c]">{panel.phase}</p>
           </section>)}
         </div>
-        <Workspace api={(path, options) => request(path, options, token)} user={user} />
+        <Workspace api={(path, options) => request(path, options, token)} user={user} onDeleted={message => {
+          setToken(''); setUser(null); setIssuedInvite(''); setNotice(message)
+        }} />
         <OfflineJournal user={user} api={(path, options) => request(path, options, token)} />
         {user.role === 'admin' && <section className="mt-8 rounded-2xl border border-[#64523a] bg-[#29261f] p-7">
           <h2 className="text-xl font-semibold">Invite a training partner</h2>
