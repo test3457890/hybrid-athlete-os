@@ -21,6 +21,16 @@ test('capture public demo screenshots from the running app', async ({ page }) =>
   await showWorkspace(page)
   await page.screenshot({ path: `${destination}/training.png`, animations: 'disabled' })
 
+  await page.getByRole('button', { name: 'form lab', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'See your movement.' })).toBeVisible()
+  await showWorkspace(page)
+  await page.screenshot({ path: `${destination}/form-lab.png`, animations: 'disabled' })
+
+  await page.getByRole('button', { name: 'plans', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Train on your terms.' })).toBeVisible()
+  await showWorkspace(page)
+  await page.screenshot({ path: `${destination}/plans.png`, animations: 'disabled' })
+
   await page.getByRole('button', { name: 'nutrition', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Food log' })).toBeVisible()
   await showWorkspace(page)
