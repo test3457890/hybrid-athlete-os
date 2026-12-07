@@ -6,6 +6,10 @@ if (platform === 'android') {
   const path = 'android/app/src/main/AndroidManifest.xml'
   let xml = readFileSync(path, 'utf8')
   if (!xml.includes('<application')) throw new Error('AndroidManifest.xml has no application element')
+  xml = xml.replace(/<application\b[^>]*>/, opening => {
+    const safe = opening.replace(/\s+android:(?:allowBackup|usesCleartextTraffic)="[^"]*"/g, '')
+    return safe.replace('<application', '<application android:allowBackup="false" android:usesCleartextTraffic="false"')
+  })
   for (const permission of ['CAMERA', 'RECORD_AUDIO']) {
     if (!xml.includes(`android.permission.${permission}`)) {
       xml = xml.replace('<application',
