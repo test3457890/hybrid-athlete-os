@@ -37,6 +37,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid #e5a74c; outline-
 .form-readout { border: 1px solid #596e59; border-radius: 1rem; padding: 1.5rem; background: #17231d; display: flex; flex-direction: column; gap: .8rem; }
 .form-readout span { font-size: .75rem; letter-spacing: .18em; color: #e5a74c; }
 .form-readout strong { font-size: 1.4rem; line-height: 1.35; }
+.form-reps { display: flex; flex-direction: column; gap: .4rem; border-top: 1px solid #4b6651; padding-top: 1rem; margin-top: .5rem; }
+.form-reps b { font-size: 2rem; color: #e5a74c; line-height: 1; }
+.form-reps span { font-weight: 600; }
+.form-reps p { color: #e8c991; font-size: .82rem; line-height: 1.5; overflow-wrap: anywhere; }
 .form-readout small, .form-privacy, .plan-footnote, .plan-disclosure { color: #b8c5b8; line-height: 1.6; }
 .form-privacy, .plan-disclosure { margin-top: 1.4rem; font-size: .83rem; }
 .plan-heading { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }

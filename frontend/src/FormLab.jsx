@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { evaluatePose } from './formMetrics.js'
+import { evaluatePose, newRepState, advanceRep } from './formMetrics.js'
 
 const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm'
 const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'
@@ -7,12 +7,21 @@ const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/pose_landmark
 export default function FormLab({ canUpload = false }) {
   const video = useRef(null)
   const canvas = useRef(null)
-  const resource = useRef({ model: null, stream: null, url: null, frame: 0, generation: 0, lastTime: -1 })
+  const resource = useRef({ model: null, stream: null, url: null, frame: 0, generation: 0,
+    lastTime: -1, reps: newRepState() })
   const [source, setSource] = useState('none')
   const [exercise, setExercise] = useState('squat')
   const selectedExercise = useRef('squat')
   const [status, setStatus] = useState('Choose a camera or a video to begin.')
   const [feedback, setFeedback] = useState(null)
+  const [reps, setReps] = useState(newRepState)
+
+  function resetAnalysis() {
+    resource.current.reps = newRepState()
+    resource.current.lastTime = -1
+    setReps(resource.current.reps)
+    setFeedback(null)
+  }
 
   function stop() {
     const current = resource.current
@@ -21,7 +30,8 @@ export default function FormLab({ canUpload = false }) {
     current.stream?.getTracks().forEach(track => track.stop())
     if (current.url) URL.revokeObjectURL(current.url)
     current.model?.close()
-    current.model = null; current.stream = null; current.url = null; current.lastTime = -1
+    current.model = null; current.stream = null; current.url = null
+    resetAnalysis()
     if (video.current) {
       video.current.pause()
       video.current.srcObject = null
@@ -31,7 +41,6 @@ export default function FormLab({ canUpload = false }) {
     const surface = canvas.current
     surface?.getContext('2d')?.clearRect(0, 0, surface.width, surface.height)
     setSource('none')
-    setFeedback(null)
   }
 
   useEffect(() => () => {
@@ -90,7 +99,10 @@ export default function FormLab({ canUpload = false }) {
         const results = current.model.detectForVideo(player, performance.now())
         const landmarks = results.landmarks?.[0]
         draw(landmarks, connections)
-        setFeedback(evaluatePose(landmarks, selectedExercise.current))
+        const estimate = evaluatePose(landmarks, selectedExercise.current)
+        current.reps = advanceRep(current.reps, estimate, selectedExercise.current, player.currentTime)
+        setFeedback(estimate)
+        setReps(current.reps)
       } catch { stop(); setStatus('Frame analysis stopped. Try another video or restart the camera.'); return }
     }
     current.frame = requestAnimationFrame(() => loop(ticket, connections))
@@ -144,6 +156,7 @@ export default function FormLab({ canUpload = false }) {
       <div className="form-lab-controls">
         <label>Movement<select className="field" value={exercise} onChange={event => {
           selectedExercise.current = event.target.value; setExercise(event.target.value)
+          resetAnalysis()
         }}>
           <option value="squat">Squat</option><option value="pushup">Push-up</option><option value="lunge">Lunge</option>
         </select></label>
@@ -159,13 +172,23 @@ export default function FormLab({ canUpload = false }) {
     </div>
     <div className="form-lab-view">
       <div className={`form-video ${source === 'camera' ? 'mirrored' : ''}`}>
-        <video ref={video} playsInline muted={source === 'camera'} controls={source === 'file'} aria-label="Local form analysis video" />
+        <video ref={video} playsInline muted={source === 'camera'} controls={source === 'file'}
+          onSeeked={() => { if (source === 'file') resetAnalysis() }}
+          onEnded={() => { if (source === 'file') setStatus('Video finished. This summary covers observed frames only.') }}
+          aria-label="Local form analysis video" />
         <canvas ref={canvas} aria-hidden="true" />
         {source === 'none' && <div className="form-placeholder">Camera or video preview will appear here.</div>}
       </div>
       <div className="form-readout" aria-live="polite"><span>POSE ESTIMATE</span>
         <strong>{feedback?.cue || status}</strong>
+        {feedback && source === 'file' && <small>{status}</small>}
         {feedback?.angle != null && <p>Approximate {exercise === 'pushup' ? 'body line' : 'knee'} angle: {feedback.angle}°</p>}
+        {source !== 'none' && <div className="form-reps">
+          <b>{reps.count}</b><span>observed full movement{reps.count === 1 ? '' : 's'}</span>
+          <small>Visible frames: {reps.visibleFrames} / {reps.sampledFrames} · Partial and obscured reps may be missed.</small>
+          {source === 'file' && <small>Seeking resets the count. Play the clip from the start for a continuous estimate.</small>}
+          {source === 'file' && reps.events.length > 0 && <p>Observed at {reps.events.map(item => `${item.seconds}s`).join(' · ')}</p>}
+        </div>}
         <small>Side view, full body in frame, good light. Never rely on this estimate to judge pain, joint loading, or injury risk.</small>
       </div>
     </div>

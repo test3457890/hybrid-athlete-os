@@ -41,3 +41,35 @@ export function evaluatePose(landmarks, exercise) {
       : knee > 155 ? 'Standing position observed. Start a controlled rep when ready.'
         : 'Mid-range bend observed. Keep the movement controlled.' }
 }
+
+// Counts only a visible low-to-high movement after an observed starting position.
+// It does not decide whether any repetition was performed safely or correctly.
+export function newRepState() {
+  return { count: 0, phase: 'unready', candidate: null, stableFrames: 0,
+    lastRepAt: -Infinity, sampledFrames: 0, visibleFrames: 0, events: [] }
+}
+
+export function advanceRep(state, feedback, exercise, seconds) {
+  const next = { ...state, sampledFrames: state.sampledFrames + 1 }
+  const measurement = exercise === 'pushup' ? feedback?.secondaryAngle : feedback?.angle
+  if (feedback?.quality !== 'estimated' || !Number.isFinite(measurement)) {
+    return { ...next, phase: 'unready', candidate: null, stableFrames: 0 }
+  }
+  next.visibleFrames++
+  const position = measurement >= 155 ? 'high' : measurement <= (exercise === 'pushup' ? 105 : 115) ? 'low' : null
+  if (!position) return { ...next, candidate: null, stableFrames: 0 }
+  if (position === next.candidate) next.stableFrames++
+  else { next.candidate = position; next.stableFrames = 1 }
+  if (next.stableFrames < 2) return next
+  if (next.phase === 'unready' && position === 'high') next.phase = 'high'
+  else if (next.phase === 'high' && position === 'low') next.phase = 'low'
+  else if (next.phase === 'low' && position === 'high') {
+    next.phase = 'high'
+    if (Number.isFinite(seconds) && seconds - next.lastRepAt >= 0.7) {
+      next.count++
+      next.lastRepAt = seconds
+      next.events = [...next.events.slice(-19), { seconds: Math.round(seconds * 10) / 10, count: next.count }]
+    }
+  }
+  return next
+}
