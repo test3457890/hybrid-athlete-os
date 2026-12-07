@@ -115,6 +115,14 @@ export default function Workspace({ api, user }) {
     } catch (error) { setMessage(error.message) }
     finally { setBillingBusy(false) }
   }
+  function downloadText(filename, content, type) {
+    const url = URL.createObjectURL(new Blob([content], { type }))
+    const link = document.createElement('a')
+    link.href = url; link.download = filename
+    document.body.append(link)
+    link.click(); link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 
   async function loadSquad(id) {
     setSelectedSquad(String(id))
@@ -538,6 +546,20 @@ export default function Workspace({ api, user }) {
           }),
         }))}>Replace blocked allergens</button>
       </>}
+      <div className="mt-8 border-t border-[#4b584a] pt-7">
+        <h3 className="text-lg font-semibold">Export local coach conversations</h3>
+        <p className="mt-2 text-sm text-[#bcb4a5]">Download your own coaching exchanges for optional local fine-tuning. Generated answers may be wrong; review the private data and responses before using a training file. Workout and food logs remain in the separate account backup.</p>
+        <div className="mt-4 flex flex-wrap gap-3">
+          <button className="btn" onClick={() => action(async () => {
+            const result = await api('/api/coach/export')
+            downloadText('athlete-coach.jsonl', result.jsonl, 'application/x-ndjson')
+          })}>Download coach JSONL</button>
+          <button className="quiet-button" onClick={() => action(async () => {
+            const result = await api('/api/coach/export')
+            downloadText('athlete-Modelfile', result.modelfile, 'text/plain')
+          })}>Download Ollama Modelfile</button>
+        </div>
+      </div>
       <p className="mt-7 text-sm text-[#bcb4a5]">Your private records can be downloaded from the Readiness tab. Generated images and food photos remain on the local server until you delete them.</p>
     </section>}
   </div>
