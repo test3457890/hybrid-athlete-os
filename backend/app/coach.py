@@ -41,21 +41,28 @@ def retrieve_locked(db, user_id, prompt):
     )]
     if not rows:
         return []
+    recent = [row["text"] for row in rows[:5]]
+    if db.execute("SELECT 1 FROM pending_vector_cleanup WHERE user_id=?", (user_id,)).fetchone():
+        return recent
     try:
         collection = chroma_client().get_or_create_collection(
             f"user_memory_{user_id}"
         )
         known = set(collection.get(ids=[str(row["id"]) for row in rows])["ids"])
         missing = [row for row in rows if str(row["id"]) not in known]
-        for row in missing:
-            embedding = ollama("/api/embed", {"model": "nomic-embed-text", "input": row["text"]})["embeddings"][0]
-            collection.add(ids=[str(row["id"])], documents=[row["text"]], embeddings=[embedding])
-        query_embedding = ollama("/api/embed", {"model": "nomic-embed-text", "input": prompt})["embeddings"][0]
+        inputs = [row["text"] for row in missing] + [prompt]
+        embeddings = ollama("/api/embed", {"model": "nomic-embed-text", "input": inputs})["embeddings"]
+        if len(embeddings) != len(inputs):
+            return recent
+        if missing:
+            collection.upsert(ids=[str(row["id"]) for row in missing],
+                              documents=inputs[:-1], embeddings=embeddings[:-1])
+        query_embedding = embeddings[-1]
         return collection.query(query_embeddings=[query_embedding], n_results=min(5, len(rows)))["documents"][0]
     except (ImportError, KeyError, IndexError, ValueError, HTTPException, OSError):
         # If optional vector search or its local embedding model is unavailable,
         # recent account-specific records still inform the coach.
-        return [row["text"] for row in rows[:5]]
+        return recent
 
 
 def mount(app, current_user):

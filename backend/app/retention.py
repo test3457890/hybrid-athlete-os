@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .database import connect, database_path
-from .privacy import remove_vectors
+from .privacy import purge_vectors
 
 BACKUP_NAME = re.compile(r"athlete-snapshot-[0-9]{8}T[0-9]{6}Z\.zip")
 
@@ -20,10 +20,11 @@ def expire(now=None):
         db.execute("BEGIN IMMEDIATE")
         for row in db.execute(
             """SELECT DISTINCT user_id FROM memory_entries WHERE datetime(created_at)<datetime(?)
-               UNION SELECT DISTINCT user_id FROM coaching_messages WHERE datetime(created_at)<datetime(?)""",
+               UNION SELECT DISTINCT user_id FROM coaching_messages WHERE datetime(created_at)<datetime(?)
+               UNION SELECT user_id FROM pending_vector_cleanup""",
             (days_90.isoformat(), days_90.isoformat()),
         ).fetchall():
-            remove_vectors(row["user_id"])
+            purge_vectors(db, row["user_id"])
         for table in ("memory_entries", "coaching_messages"):
             db.execute(f"DELETE FROM {table} WHERE datetime(created_at)<datetime(?)", (days_90.isoformat(),))
         for table, column in (("food_logs", "date"), ("readiness_logs", "date"),

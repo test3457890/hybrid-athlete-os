@@ -2,9 +2,25 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { contentPolicy } from './src/contentPolicy.js'
 
-export default defineConfig({
-  plugins: [react(), tailwindcss(), ...(process.env.VITE_NATIVE_BUILD === '1' ? [] : [VitePWA({
+function enforceContentPolicy(development) {
+  const nativeBase = process.env.VITE_NATIVE_BUILD === '1' ? process.env.VITE_API_BASE_URL : ''
+  return {
+    name: 'athlete-content-policy',
+    transformIndexHtml: {
+      order: 'pre',
+      handler: () => [{
+        tag: 'meta',
+        attrs: { 'http-equiv': 'Content-Security-Policy', content: contentPolicy({ nativeBase, development }) },
+        injectTo: 'head-prepend',
+      }],
+    },
+  }
+}
+
+export default defineConfig(({ command }) => ({
+  plugins: [enforceContentPolicy(command === 'serve'), react(), tailwindcss(), ...(process.env.VITE_NATIVE_BUILD === '1' ? [] : [VitePWA({
     registerType: 'prompt',
     manifest: {
       name: 'Hybrid Athlete OS',
@@ -29,4 +45,4 @@ export default defineConfig({
   server: {
     proxy: { '/api': process.env.VITE_API_PROXY || 'http://127.0.0.1:8000' },
   },
-})
+}))

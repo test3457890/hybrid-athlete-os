@@ -10,7 +10,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:e2e": "playwright test",
-    "test:form": "node --test src/formMetrics.test.mjs src/formAsync.test.mjs src/apiUrl.test.mjs",
+    "test:form": "node --test src/formMetrics.test.mjs src/formAsync.test.mjs src/apiUrl.test.mjs src/contentPolicy.test.mjs",
     "native:android": "node scripts/build-native.mjs android",
     "native:ios": "node scripts/build-native.mjs ios"
   },

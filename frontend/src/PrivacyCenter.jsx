@@ -32,9 +32,10 @@ export default function PrivacyCenter({ api, privacy, reload, user, onDeleted })
   async function change(purpose, enabled) {
     await run(async () => {
       try {
-        await api('/api/privacy/' + purpose, {
+        const result = await api('/api/privacy/' + purpose, {
           method: 'PUT', body: JSON.stringify({ enabled, revision: privacy[purpose].revision }),
         })
+        if (result.cleanup_pending) setMessage('Your choice is off. Vector storage is blocked while the server retries cleanup.')
       } finally { await reload() }
     })
   }

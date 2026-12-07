@@ -111,6 +111,34 @@ def test_memory_can_be_disabled_independently_of_chat(accounts, monkeypatch, tmp
     assert not client.get("/api/coach/export", headers=headers).json()["jsonl"]
 
 
+def test_vector_cleanup_failure_does_not_prevent_withdrawal(accounts, monkeypatch):
+    client, (owner_id, headers), _ = accounts
+    from fastapi import HTTPException
+    from app import privacy
+    from app.database import connect
+    from app.retention import expire
+
+    enable(client, headers, "ai_memory")
+
+    def unavailable(_):
+        raise HTTPException(503, "Test vector store unavailable")
+
+    monkeypatch.setattr(privacy, "remove_vectors", unavailable)
+    response = client.put("/api/privacy/ai_memory", headers=headers, json={
+        "enabled": False, "revision": 1,
+    })
+    assert response.json() == {"enabled": False, "revision": 2, "cleanup_pending": True}
+    assert not client.get("/api/privacy", headers=headers).json()["ai_memory"]["enabled"]
+    with connect() as db:
+        assert db.execute("SELECT user_id FROM pending_vector_cleanup").fetchone()[0] == owner_id
+    removed = []
+    monkeypatch.setattr(privacy, "remove_vectors", removed.append)
+    expire()
+    assert removed == [owner_id]
+    with connect() as db:
+        assert db.execute("SELECT count(*) FROM pending_vector_cleanup").fetchone()[0] == 0
+
+
 def test_delete_account_preserves_other_owner_and_old_token_cannot_reconnect(accounts, tmp_path, monkeypatch):
     client, (admin_id, admin), member = accounts
     friend_id, friend = member()

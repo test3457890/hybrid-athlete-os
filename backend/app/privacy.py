@@ -78,6 +78,17 @@ def remove_vectors(user_id):
         raise HTTPException(503, "Vector storage could not be cleared. Check local Chroma access and retry.") from error
 
 
+def purge_vectors(db, user_id):
+    """Keep the vector store out of retrieval while a failed purge is retried."""
+    try:
+        remove_vectors(user_id)
+    except HTTPException:
+        db.execute("INSERT OR IGNORE INTO pending_vector_cleanup VALUES(?)", (user_id,))
+        return False
+    db.execute("DELETE FROM pending_vector_cleanup WHERE user_id=?", (user_id,))
+    return True
+
+
 def delete_files(user_id):
     for store in ("photos", "generated_images"):
         path = database_path().parent / store / str(user_id)
@@ -107,7 +118,7 @@ def delete_rows(db, user_id):
     for table in (
         "event_fueling_plans", "workout_sessions", "exercises", "food_logs", "meal_presets",
         "readiness_logs", "photo_food_scans", "wearable_connections", "coaching_messages",
-        "memory_entries", "ai_usage", "subscriptions", "privacy_choices",
+        "memory_entries", "ai_usage", "subscriptions", "privacy_choices", "pending_vector_cleanup",
     ):
         db.execute(f"DELETE FROM {table} WHERE user_id=?", args)
     db.execute("DELETE FROM users WHERE id=?", args)
@@ -124,6 +135,7 @@ def mount(app, current_user, passwords):
         if purpose not in PURPOSES:
             raise HTTPException(404, "Privacy choice unavailable")
         user_id = user["id"]
+        cleanup_pending = False
         with connect() as db:
             db.execute("BEGIN IMMEDIATE")
             previous = choice(db, user_id, purpose)
@@ -131,7 +143,7 @@ def mount(app, current_user, passwords):
                 raise HTTPException(409, "This choice changed. Review the current setting and try again.")
             if not item.enabled and purpose in ("ai_memory", "nutrition", "readiness"):
                 # Vectors contain a mixture of sources. Rebuild from the records that remain.
-                remove_vectors(user_id)
+                cleanup_pending = not purge_vectors(db, user_id)
                 if purpose == "ai_memory":
                     db.execute("DELETE FROM memory_entries WHERE user_id=?", (user_id,))
                     db.execute("DELETE FROM coaching_messages WHERE user_id=?", (user_id,))
@@ -152,7 +164,10 @@ def mount(app, current_user, passwords):
                    SET enabled=excluded.enabled,revision=excluded.revision,changed_at=CURRENT_TIMESTAMP""",
                 (user_id, purpose, item.enabled, revision),
             )
-        return {"enabled": item.enabled, "revision": revision}
+        result = {"enabled": item.enabled, "revision": revision}
+        if cleanup_pending:
+            result["cleanup_pending"] = True
+        return result
 
     @app.delete("/api/privacy/account")
     def delete_account(item: DeleteAccount, user=Depends(current_user)):

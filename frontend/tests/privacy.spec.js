@@ -40,6 +40,10 @@ test('choices start off and device pose inference stays on the app origin', asyn
     }
   })
   await page.addInitScript(() => {
+    window.blockedConnections = []
+    window.addEventListener('securitypolicyviolation', event => {
+      if (event.effectiveDirective === 'connect-src') window.blockedConnections.push(event.blockedURI)
+    })
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
       value: async () => {
         const canvas = document.createElement('canvas')
@@ -81,6 +85,8 @@ test('choices start off and device pose inference stays on the app origin', asyn
   await page.getByRole('button', { name: 'Stop & clear' }).click()
   await expect.poll(() => page.evaluate(() => window.testCameraTrack.readyState)).toBe('ended')
   expect(offOrigin).toEqual([])
+  await expect.poll(() => page.evaluate(() => window.blockedConnections
+    .some(uri => uri.startsWith('https://odml.pa.googleapis.com')))).toBe(true)
 })
 
 

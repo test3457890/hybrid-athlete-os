@@ -46,3 +46,7 @@ Field groups below include primary/foreign keys and shared metadata because thos
 | Other external requests | YouTube watch URLs open by intentional click from training catalogue; privacy depends on YouTube and user session. No embedded player found. Build packages, Docker images, native SDKs and locally installed models/weights have supply-chain downloads. No automatic model download verified outside code paths. Native OS and browser background traffic remain to be measured. |
 
 Network evidence at inventory time is source-level review only. Browser interception, a real model startup over an egress monitor and native emulator/device captures are required to establish observed destinations. A blocked app request test covers only the paths it actually exercises.
+
+## Follow-up network observation
+
+The first real-model Chromium run on the review branch completed synthetic camera inference. The app served the model and WASM from its own origin, but MediaPipe still attempted a connection to `https://odml.pa.googleapis.com`. Playwright blocked that request. Its payload was not inspected. The app now sets a Content Security Policy restricting connections to the app origin and, only in native builds, the configured HTTPS API. The Chromium regression exercises inference and checks the browser reports blocking the observed destination. Rerun on physical devices, Android WebView and iOS WKWebView before distribution.
