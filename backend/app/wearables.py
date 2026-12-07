@@ -2,20 +2,29 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date
+from datetime import UTC, date, datetime
+from typing import Literal
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .privacy import optional_access
-
-
+from .database import connect
+from .privacy import optional_access, require
 from .service_http import direct_http
 
 
 class GarminPreview(BaseModel):
     api_key: str = Field(min_length=10, max_length=1000)
     date: date
+
+
+class ActivitySummary(BaseModel):
+    date: date
+    file_type: Literal["FIT", "TCX", "GPX"]
+    kind: Literal["Run", "Ride", "Walk", "Hike", "Swim", "Workout"]
+    duration_seconds: int | None = Field(default=None, ge=0, le=604800)
+    distance_meters: int | None = Field(default=None, ge=0, le=10_000_000)
+    fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
 def garmin_preview(api_key, day):
@@ -56,6 +65,33 @@ def garmin_preview(api_key, day):
 def mount(app, current_user):
     wearables_access = optional_access(current_user, "wearables")
 
+
+    @app.post("/api/wearables/activity", status_code=201)
+    def save_activity(item: ActivitySummary, user=Depends(wearables_access)):
+        entry_id = "wearable-" + item.fingerprint
+        details = [f"{item.file_type} import"]
+        if item.duration_seconds is not None:
+            minutes, seconds = divmod(item.duration_seconds, 60)
+            details.append(f"{minutes} min {seconds:02} sec")
+        if item.distance_meters is not None:
+            details.append(f"{item.distance_meters / 1000:.2f} km")
+        with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            require(db, user["id"], "wearables", user["privacy_revision"])
+            existing = db.execute(
+                "SELECT id FROM workout_sessions WHERE user_id=? AND client_entry_id=?",
+                (user["id"], entry_id),
+            ).fetchone()
+            if existing:
+                return {"id": existing["id"], "duplicate": True}
+            saved = db.execute(
+                """INSERT INTO workout_sessions
+                   (user_id,date,mode,split_type,notes,completed_at,client_entry_id)
+                   SELECT id,?,active_mode,?,?,?,? FROM users WHERE id=?""",
+                (item.date.isoformat(), item.kind, " · ".join(details),
+                 datetime.now(UTC).isoformat(), entry_id, user["id"]),
+            )
+        return {"id": saved.lastrowid, "duplicate": False}
 
     @app.post("/api/wearables/garmin/preview")
     def preview(item: GarminPreview, user=Depends(wearables_access)):
