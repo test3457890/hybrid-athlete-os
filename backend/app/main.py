@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from pwdlib import PasswordHash
 
 from .database import connect, initialize, next_account_id
+from .login_guard import LoginGuard
 from .privacy import optional_access, require
 
 passwords = PasswordHash.recommended()
@@ -121,12 +122,23 @@ def create_app():
     def health():
         return {"status": "ok"}
 
+    login_guard = LoginGuard()
+    # Unknown names still pay for one hash check so response time does not reveal which accounts exist.
+    unknown_user_hash = passwords.hash(secrets.token_urlsafe(32))
+
     @app.post("/api/auth/login")
     def login(credentials: Credentials):
+        retry = login_guard.retry_after(credentials.username)
+        if retry:
+            raise HTTPException(429, "Too many failed sign-in attempts. Try again later.",
+                                headers={"Retry-After": str(retry)})
         with connect() as db:
             row = db.execute("SELECT * FROM users WHERE username=?", (credentials.username,)).fetchone()
-        if not row or not passwords.verify(credentials.password, row["password_hash"]):
+        valid = passwords.verify(credentials.password, row["password_hash"] if row else unknown_user_hash)
+        if not row or not valid:
+            login_guard.failure(credentials.username)
             raise HTTPException(401, "Invalid credentials")
+        login_guard.success(credentials.username)
         return token_for(row)
 
     @app.get("/api/auth/me")
