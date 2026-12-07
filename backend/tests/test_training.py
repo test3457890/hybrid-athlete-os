@@ -88,3 +88,62 @@ def test_workout_diff_and_friend_isolation(tmp_path, monkeypatch):
                           (logged.json()["id"],)).fetchall()
     assert [entry[0] for entry in sets] == [1, 2, 1]
     assert len(c.get("/api/workouts", headers=mh).json()) == 2
+
+
+def test_squad_invites_and_private_wearable_activity(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATHLETE_DB_PATH", str(tmp_path / "db.sqlite"))
+    monkeypatch.setenv("ATHLETE_JWT_SECRET", "testing-secret-at-least-thirty-two-characters")
+    monkeypatch.setenv("ATHLETE_ADMIN_PASSWORD", "testing password 123")
+    monkeypatch.setenv("ATHLETE_ADMIN_ALLERGENS", "example-allergen")
+    from app import main, seed
+    from app.database import connect
+
+    importlib.reload(main)
+    seed.seed()
+    client = TestClient(main.app)
+
+    def headers(response):
+        assert response.status_code in (200, 201)
+        return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    owner = headers(client.post("/api/auth/login", json={"username": "admin", "password": "testing password 123"}))
+
+    def member(username):
+        invite = client.post("/api/auth/invites", headers=owner).json()["invite_code"]
+        return headers(client.post("/api/auth/register", json={
+            "username": username, "password": "testing member password 123", "invite_code": invite,
+        }))
+
+    friend = member("friend")
+    outsider = member("outsider")
+    enable(client, owner, "squads", "wearables")
+    enable(client, friend, "squads", "wearables")
+    enable(client, outsider, "squads")
+    created = client.post("/api/squads", json={"name": "Synthetic team"}, headers=owner).json()
+    endpoint = f"/api/squads/{created['id']}"
+    with connect() as db:
+        stored = db.execute("SELECT invite_code FROM squads WHERE id=?", (created["id"],)).fetchone()[0]
+        assert stored.startswith("sha256:") and created["invite_code"] not in stored
+    replacement = client.post(f"{endpoint}/invite", headers=owner).json()
+    assert client.post("/api/squads/join", json={"invite_code": created["invite_code"]}, headers=friend).status_code == 404
+    assert client.post("/api/squads/join", json={"invite_code": replacement["invite_code"]}, headers=friend).status_code == 200
+    assert client.post("/api/squads/join", json={"invite_code": replacement["invite_code"]}, headers=outsider).status_code == 404
+    assert client.post(f"{endpoint}/invite", headers=friend).status_code == 404
+    assert client.get(f"{endpoint}/feed", headers=outsider).status_code == 404
+    expired = client.post(f"{endpoint}/invite", headers=owner).json()
+    with connect() as db:
+        db.execute("UPDATE squads SET invite_expires_at='2000-01-01' WHERE id=?", (created["id"],))
+    assert client.post("/api/squads/join", json={"invite_code": expired["invite_code"]}, headers=outsider).status_code == 404
+
+    activity = {"date": "2026-12-07", "kind": "Run", "file_type": "FIT", "fingerprint": "a" * 64,
+                "duration_seconds": 900, "distance_meters": 3000}
+    assert client.post("/api/wearables/activity", json=activity, headers=outsider).status_code == 403
+    saved = client.post("/api/wearables/activity", json=activity, headers=owner)
+    assert saved.status_code == 201 and saved.json()["duplicate"] is False
+    assert client.post("/api/wearables/activity", json=activity, headers=owner).json() == {
+        "id": saved.json()["id"], "duplicate": True,
+    }
+    assert client.get("/api/workouts", headers=friend).json() == []
+    assert client.get("/api/workouts", headers=owner).json()[0]["squad_id"] is None
+    client.put(f"{endpoint}/sharing", json={"share_workouts": True}, headers=owner)
+    assert client.get(f"{endpoint}/feed", headers=friend).json() == []

@@ -107,7 +107,7 @@ def delete_rows(db, user_id):
             "SELECT min(user_id) FROM squad_members WHERE squad_id=?", squad,
         ).fetchone()[0]
         if successor is not None:
-            db.execute("UPDATE squads SET created_by_user_id=? WHERE id=?", (successor, *squad))
+            db.execute("UPDATE squads SET created_by_user_id=?,invite_expires_at=NULL WHERE id=?", (successor, *squad))
             db.execute("UPDATE squad_members SET role='owner' WHERE squad_id=? AND user_id=?", (*squad, successor))
         else:
             db.execute("UPDATE workout_sessions SET squad_id=NULL WHERE squad_id=?", squad)
@@ -153,6 +153,7 @@ def mount(app, current_user, passwords):
             if not item.enabled and purpose == "allergens":
                 db.execute("UPDATE users SET blocked_allergens_json='[]' WHERE id=?", (user_id,))
             if not item.enabled and purpose == "squads":
+                db.execute("UPDATE squads SET invite_expires_at=NULL WHERE created_by_user_id=?", (user_id,))
                 db.execute("UPDATE squad_members SET share_workouts_bool=0,share_streaks_bool=0 WHERE user_id=?",
                            (user_id,))
             if not item.enabled and purpose in ("squad_fueling", "squads"):

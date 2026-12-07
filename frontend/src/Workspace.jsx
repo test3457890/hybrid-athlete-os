@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
 import FormLab from './FormLab.jsx'
+import ActivityImport from './ActivityImport.jsx'
 import PrivacyCenter, { choices } from './PrivacyCenter.jsx'
 
 const day = () => {
@@ -79,6 +80,8 @@ export default function Workspace({ api, user, onDeleted }) {
   const [squadInvite, setSquadInvite] = useState('')
   const [newInvite, setNewInvite] = useState('')
   const [selectedSquad, setSelectedSquad] = useState('')
+  const [workoutSquad, setWorkoutSquad] = useState('')
+  const squadRequest = useRef(0)
   const [squadFeed, setSquadFeed] = useState([])
   const [squadEvents, setSquadEvents] = useState([])
   const [squadLeaders, setSquadLeaders] = useState([])
@@ -175,14 +178,21 @@ export default function Workspace({ api, user, onDeleted }) {
   }
 
   async function loadSquad(id) {
+    const ticket = ++squadRequest.current
     setSelectedSquad(String(id))
+    setSquadFeed([]); setSquadEvents([]); setSquadLeaders([])
+    setGroupAnswer('')
     try {
       const [feed, events, leaders] = await Promise.all([
         api(`/api/squads/${id}/feed`), api(`/api/squads/${id}/events`),
         api(`/api/squads/${id}/leaderboard`),
       ])
-      setSquadFeed(feed); setSquadEvents(events); setSquadLeaders(leaders)
-    } catch (error) { setMessage(error.message) }
+      if (ticket === squadRequest.current) {
+        setSquadFeed(feed); setSquadEvents(events); setSquadLeaders(leaders)
+      }
+    } catch (error) {
+      if (ticket === squadRequest.current) setMessage(error.message)
+    }
   }
 
   const videoFor = name => videos.find(v => v.exercise.toLowerCase() === name.toLowerCase())
@@ -251,7 +261,7 @@ export default function Workspace({ api, user, onDeleted }) {
       {['training', 'nutrition', 'form lab', 'squads', 'readiness', 'coach', 'plans', 'settings', 'privacy center'].map(name =>
         <button key={name} onClick={() => setSection(name)}
           aria-current={section === name ? 'page' : undefined}
-          className={`workspace-nav-item rounded-xl px-5 py-3 text-sm font-semibold capitalize ${section === name ? 'active bg-[#e5a74c] text-[#201a11]' : 'border border-[#504a3e] text-[#d5cbb9]'}`}>{name}</button>)}
+          className={`workspace-nav-item rounded-xl px-5 py-3 text-sm font-semibold capitalize ${section === name ? 'active bg-[#e5a74c] text-[#201a11]' : 'border border-[#504a3e] text-[#d5cbb9]'}`}>{name === 'squads' ? 'Team mode' : name}</button>)}
     </nav>
     {message && <p role="alert" className="mb-5 rounded-xl bg-[#49302b] p-4 text-[#ffd3bd]">{message}</p>}
     {section === 'privacy center' && <PrivacyCenter api={api} privacy={privacy} reload={reloadPrivacy} user={user} onDeleted={onDeleted} />}
@@ -302,12 +312,24 @@ export default function Workspace({ api, user, onDeleted }) {
             <p className="mt-2" key={name}><span className="font-semibold text-[#e5a74c]">{name}:</span> {Array.isArray(value) ? value.join(' · ') : value}</p>)}
         </div>
         <h3 className="mt-9 text-lg font-semibold">Start a session</h3>
+        {enabled('squads') && squads.length > 0 && <label className="mt-3 block text-sm">Train with
+          <select className="field" value={workoutSquad} onChange={event => setWorkoutSquad(event.target.value)}>
+            <option value="">Just me</option>
+            {squads.map(squad => <option key={squad.id} value={squad.id}>{squad.name}</option>)}
+          </select>
+        </label>}
+        {enabled('squads') && workoutSquad && <p className="mt-2 text-sm text-[#bcb4a5]">
+          Squad members see your username, date and workout type once completed if you enable sharing in Team mode.
+        </p>}
         <div className="mt-3 flex flex-wrap gap-2">
           {['upper', 'lower', 'core', 'cardio'].map(split =>
             <button key={split} className="rounded-lg border border-[#60523d] px-4 py-3 capitalize hover:bg-[#383123]"
               onClick={() => action(async () => {
-                const result = await api('/api/workouts', { method: 'POST', body: JSON.stringify({ date: day(), split_type: split }) })
-                setSession(result.id); setSummary(null)
+                const squadId = enabled('squads') && workoutSquad ? Number(workoutSquad) : null
+                const result = await api('/api/workouts', {
+                  method: 'POST', body: JSON.stringify({ date: day(), split_type: split, squad_id: squadId }),
+                })
+                setSession(result.id); setSummary(null); setWorkoutSquad('')
               })}>{split}</button>)}
         </div>
       </section>
@@ -361,7 +383,7 @@ export default function Workspace({ api, user, onDeleted }) {
         {generated && <div className="mt-6"><p className="mb-2 text-sm text-[#e5a74c]">Generated illustration · {generated.name}. Use a qualified instructor for technique feedback.</p>
           <img src={generated.url} alt={`Generated illustration for ${generated.name}`} className="max-w-sm rounded-xl" /></div>}
         <h3 className="mt-8 text-lg font-semibold">Recent sessions</h3>
-        {workouts.slice(0, 5).map(w => <p key={w.id} className="mt-2 text-sm text-[#bcb4a5]">{w.date} · {w.split_type} · {w.completed_at ? 'Complete' : 'In progress'}</p>)}
+        {workouts.slice(0, 5).map(w => <p key={w.id} className="mt-2 text-sm text-[#bcb4a5]">{w.date} · {w.split_type} · {w.completed_at ? 'Complete' : 'In progress'}{w.client_entry_id?.startsWith('wearable-') && w.notes ? ` · ${w.notes}` : ''}</p>)}
       </section>
     </div>}
     {section === 'nutrition' && showSection && <div className="grid gap-6 lg:grid-cols-2">
@@ -455,27 +477,40 @@ export default function Workspace({ api, user, onDeleted }) {
     </div>}
     {section === 'squads' && showSection && <div className="grid gap-6 lg:grid-cols-2">
       <section className="box">
-        <h2 className="text-2xl font-semibold">Training squads</h2>
-        <p className="mt-2 text-sm text-[#bcb4a5]">Only completed workouts you explicitly opt in to share appear in a squad feed.</p>
+        <h2 className="text-2xl font-semibold">Team mode</h2>
+        <p className="mt-2 text-sm text-[#bcb4a5]">Create an invite-only squad, schedule training together and choose which squads can see your completed team sessions.</p>
         <label className="mt-5 block text-sm">New squad name<input className="field" value={squadName} onChange={e => setSquadName(e.target.value)} /></label>
         <button className="btn mt-4" onClick={() => action(async () => {
           const result = await api('/api/squads', { method: 'POST', body: JSON.stringify({ name: squadName }) })
           setNewInvite(result.invite_code); setSquadName('')
         })}>Create squad</button>
-        {newInvite && <p className="mt-4 break-all rounded-xl bg-[#171715] p-4 text-sm">Share privately: {newInvite}</p>}
+        {newInvite && <p className="mt-4 break-all rounded-xl bg-[#171715] p-4 text-sm">Private invite, one use within 24 hours: {newInvite}</p>}
         <label className="mt-8 block text-sm">Join with squad code<input className="field" value={squadInvite} onChange={e => setSquadInvite(e.target.value)} /></label>
         <button className="mt-4 rounded-xl border border-[#e5a74c] px-4 py-3" onClick={() => action(async () => {
-          await api('/api/squads/join', { method: 'POST', body: JSON.stringify({ invite_code: squadInvite }) })
+          const joined = await api('/api/squads/join', {
+            method: 'POST', body: JSON.stringify({ invite_code: squadInvite.trim() }),
+          })
           setSquadInvite('')
+          await loadSquad(joined.id)
         })}>Join squad</button>
       </section>
       <section className="box"><h2 className="text-2xl font-semibold">Your squads</h2>
         {squads.map(s => <div key={s.id} className="mt-5 rounded-xl border border-[#504a3e] p-4">
           <button className="font-semibold text-[#e5a74c] underline" onClick={() => loadSquad(s.id)}>{s.name}</button>
+          {s.role === 'owner' && <button className="quiet-button ml-3" onClick={() => action(async () => {
+            const result = await api(`/api/squads/${s.id}/invite`, { method: 'POST' })
+            setNewInvite(result.invite_code)
+          })}>Replace invite</button>}
           <label className="mt-3 block text-sm"><input type="checkbox" className="mr-2" checked={!!s.share_workouts_bool}
-            onChange={e => action(() => api(`/api/squads/${s.id}/sharing`, {
-              method: 'PUT', body: JSON.stringify({ share_workouts: e.target.checked, share_streaks: !!s.share_streaks_bool }),
-            }))} />Share completed workouts</label>
+            onChange={e => {
+              const shareWorkouts = e.target.checked
+              action(async () => {
+                await api(`/api/squads/${s.id}/sharing`, {
+                  method: 'PUT', body: JSON.stringify({ share_workouts: shareWorkouts, share_streaks: !!s.share_streaks_bool }),
+                })
+                if (String(s.id) === selectedSquad) await loadSquad(s.id)
+              })
+            }} />Share completed team sessions</label>
         </div>)}
       </section>
       {selectedSquad && <section className="box lg:col-span-2">
@@ -570,6 +605,7 @@ export default function Workspace({ api, user, onDeleted }) {
           })
         }} />
         {enabled('wearables') && <>
+        <ActivityImport api={api} onSaved={refresh} />
         <h3 className="mt-8 font-semibold">Garmin Personal API preview</h3>
         <p className="mt-2 text-sm text-[#bcb4a5]">Your own Personal API key is used once to view today's raw data. The app does not save the key or automatically turn the response into a check-in.</p>
         <label className="mt-4 block text-sm">Personal API key<input className="field" type="password" autoComplete="off" value={garminKey} onChange={e => setGarminKey(e.target.value)} /></label>

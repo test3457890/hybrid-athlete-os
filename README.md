@@ -10,7 +10,7 @@ The live camera stops when the app is sent to the background or you leave Form L
 
 [View screenshots of the app](docs/screenshots/README.md) captured with disposable demo data.
 
-**Current limits:** The PWA caches the interface. Opt-in encrypted offline energy check-ins, workout sets and multi-set sessions, and labeled meals can be synced after reconnecting. Photo scans still require a reachable server. Automatic wearable syncing and native mobile health plugins are not implemented. The Garmin Personal API offers a one-time raw preview, with no automatic mapping into readiness. Vision scans, image generation, and speech require separately installed local models and have not been integration tested with a running model. The food ingredient screen is a conservative text check, not a guarantee of safety.
+**Current limits:** The PWA caches the interface. Opt-in encrypted offline energy check-ins, workout sets and multi-set sessions, and labeled meals can be synced after reconnecting. Photo scans still require a reachable server. Import exported FIT, TCX and GPX activities as private workout summaries. Automatic wearable syncing and native mobile health plugins are planned. The Garmin Personal API offers a one-time raw preview, with no automatic mapping into readiness. Vision scans, image generation, and speech require separately installed local models and have not been integration tested with a running model. The food ingredient screen is a conservative text check, not a guarantee of safety.
 
 ## Requirements
 
@@ -147,6 +147,10 @@ For **web sandbox testing only**, create a Stripe test-mode workspace and test r
 The exercise library includes external links for squat, deadlift, and bench press demonstrations from Starting Strength, plus row, push-up, seated leg press, and seated leg curl demonstrations from NASM. See [Exercise video references](EXERCISE%20VIDEOS.md) for direct links and variation notes. Videos require internet; the links do not run through the local coach. Training advice and generated exercise diagrams should be checked with a qualified trainer when technique is uncertain.
 
 ## Wearable status
+
+In Readiness, enable wearable activity in the Privacy Center and choose a FIT, TCX or GPX export. The file is parsed in the app. Review the UTC date, activity type and available totals before saving. The backend stores the summary and a duplicate check ID in your private workout history. GPX imports use track timestamps for duration. GPS routes, heart-rate samples and original files stay on the device. Provider-specific file exports vary.
+
+In Team mode, create a squad or join by private invite. Each invite expires in 24 hours, can be redeemed once, and is replaced when the owner creates a new one. Owners of existing squads can replace their original codes. Select the squad when starting a training session and opt in to completed-session sharing for that squad. The feed shows a username, date and workout type.
 
 The Garmin preview exchanges a personal key for a short-lived token, reads the user's daily summary, Body Battery, sleep and heart-rate data, and discards the key and token. It is for individual personal use; it does not automatically save readiness. The manual check-in and CSV import work without a wearable connection. Google Health API v4 requires Google OAuth credentials and may require restricted-scope app verification. Health Connect and HealthKit require native Android/iOS builds and user permission. These integrations have not been connected or tested with actual devices.
 
