@@ -59,11 +59,11 @@ def test_garmin_preview_requires_auth_and_does_not_persist_key(tmp_path, monkeyp
     c = TestClient(main.app)
     body = {"api_key": "example-key-never-store", "date": "2026-12-06"}
     assert c.post("/api/wearables/garmin/preview", json=body).status_code in (401, 403)
-    enable(c, {"Authorization": f"Bearer {token}"}, "wearables")
     monkeypatch.setattr(wearables, "garmin_preview", lambda key, day: {"daily_summary": []})
     token = c.post("/api/auth/login", json={
         "username": "admin", "password": "test admin password 123"
     }).json()["access_token"]
+    enable(c, {"Authorization": f"Bearer {token}"}, "wearables")
     result = c.post("/api/wearables/garmin/preview", json=body,
                     headers={"Authorization": f"Bearer {token}"})
     assert result.json()["saved_to_readiness"] is False

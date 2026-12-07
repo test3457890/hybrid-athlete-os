@@ -1,4 +1,20 @@
-# Codex review handoff
+# Privacy review evidence
+
+See [baseline data inventory](docs/privacy/DATA-INVENTORY.md), [counsel review drafts](docs/privacy/COUNSEL-REVIEW.md), and [release blockers](docs/privacy/RELEASE-BLOCKERS.md).
+
+## Implemented in the review branch
+
+- The Privacy Center displays separate versioned choices. The backend rejects optional writes and model/provider calls until the corresponding choice is enabled. Withdrawal invalidates stale choice changes and stops subsequent guarded requests. Requests already in progress may finish their external call.
+- Chat can run without retained history. Withdrawing AI memory removes the account’s SQLite history and Chroma collection. Group coach uses workout counts without member names.
+- Account export and password-confirmed deletion cover owned SQLite records and app-managed photos, illustrations, Chroma collections, and current-browser queue entries. Actual model-store deletion and restored snapshots require additional deployment evidence.
+- App API responses use no-store. Validation errors avoid echoing raw input. Docker access logs are disabled. Pose assets are served on demand from the app. Stripe is test-mode only.
+- [Backend privacy tests](backend/tests/test_privacy.py) exercise disabled purposes, choices across sessions, two-account export and erasure, and local snapshot expiry. [Browser privacy tests](frontend/tests/privacy.spec.js) capture requests during tested paths, including Form Lab startup with a synthetic camera and absent model. [App checks](https://github.com/test3457890/hybrid-athlete-os/actions/workflows/phase1.yml) cover the backend, frontend build, browser, Docker, Android debug assembly and unsigned iOS Simulator compilation.
+
+## Verification still required
+
+CI compilation for native platforms does not exercise native privacy flows. Run Android debug and iOS Simulator flows against a controlled HTTPS backend, then check physical devices. Confirm real model startup, full inference and network isolation on every target. Validate live Chroma and model directories, external logs, and an operator backup restore after deletion. Counsel decisions remain open.
+
+## Earlier development review handoff
 
 Review the current `main` branch of `test3457890/hybrid-athlete-os` against the project's original specification. Be strict about claims of completion: the app is a working local foundation with several integrations still pending.
 
@@ -19,7 +35,7 @@ Review the current `main` branch of `test3457890/hybrid-athlete-os` against the 
 - The local coach, photo recognition, voice, and visual endpoints require installed models or external local services. Their success with actual models has **not** been verified by CI.
 - Offline storage requires explicit opt-in and a separate passphrase. Verify that offline entries are encrypted, account-scoped, and idempotent on replay.
 - Free/Pro is server enforced for coach usage. Stripe web checkout requires credentials and signed webhook events before the app enables payments. Reject client-side entitlement changes, webhook replay/out-of-order changes, mismatched customers, and incorrect price IDs. Native store purchases and receipt verification are still missing.
-- Live Form Lab and Pro video review use a browser-downloaded MediaPipe model; confirm camera tracks stop and uploaded video object URLs are revoked when leaving the screen. Verify three exercise cues against real movement with expert review before calling them form correction.
+- Live Form Lab and Pro video review use a MediaPipe model served by the app; confirm camera tracks stop and uploaded video object URLs are revoked when leaving the screen. Verify three exercise cues against real movement with expert review before calling them form correction.
 - Camera access and model startup have time limits and cleanup after late responses. Check visibility-change shutdown on real Android and iOS WebViews; CI tests the asynchronous disposal logic without physical camera hardware.
 
 ## Current implementation gaps

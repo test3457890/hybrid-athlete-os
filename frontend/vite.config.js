@@ -19,7 +19,12 @@ export default defineConfig({
         { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
       ],
     },
-    workbox: { navigateFallback: '/index.html', runtimeCaching: [] },
+    workbox: {
+      navigateFallback: '/index.html',
+      navigateFallbackDenylist: [/^\/api\//, /^\/pose\//],
+      globIgnores: ['**/node_modules/**/*', 'pose/**'],
+      runtimeCaching: [],
+    },
   })])],
   server: {
     proxy: { '/api': process.env.VITE_API_PROXY || 'http://127.0.0.1:8000' },

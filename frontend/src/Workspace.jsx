@@ -587,7 +587,8 @@ export default function Workspace({ api, user, onDeleted }) {
     </div>}
     {section === 'coach' && showSection && <section className="box max-w-2xl">
       <h2 className="text-2xl font-semibold">Local coach</h2>
-      <p className="mt-2 text-sm text-[#bcb4a5]">Requires a local Ollama server and installed model. Responses are generated advice; check important claims independently.</p>
+      <p className="mt-2 text-sm text-[#bcb4a5]">Your question goes to Ollama on the training server. Generated suggestions can be wrong. For injuries, allergy questions or medical advice, ask a qualified professional.</p>
+      {enabled('voice') && <p className="mt-2 text-sm text-[#bcb4a5]">Dictate opens your microphone and sends a short recording to the training server. Speech playback sends the generated answer as text.</p>}
       <form className="mt-6 space-y-4" onSubmit={e => { e.preventDefault(); action(async () => {
         const result = await api('/api/coach/chat', { method: 'POST', body: JSON.stringify({ message: question }) })
         setAnswer(result.answer)

@@ -6,6 +6,8 @@ from datetime import date, datetime, UTC
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from .privacy import optional_access, remember, require
+
 from .database import connect
 
 MODES = {"full_week", "crowded_gym", "travel", "run_circuit"}
@@ -166,7 +168,6 @@ def fatigue_warnings(exercise_count, deltas, prior_accessories=()):
     return warnings
 
 
-from .privacy import optional_access, remember, require
 
 def mount(app, current_user):
     squads_access = optional_access(current_user, "squads")

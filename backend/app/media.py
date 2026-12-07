@@ -14,9 +14,11 @@ from fastapi import Depends, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from .service_http import direct_http, local_service
 from .coach import ollama
 from .database import connect, database_path
 from .nutrition import allergen_flags
+from .privacy import optional_access, require
 
 
 class Photo(BaseModel):
@@ -35,21 +37,17 @@ def data_dir():
 
 
 def comfy_request(path, body=None, timeout=10):
-    base = os.environ.get("ATHLETE_COMFY_URL", "http://127.0.0.1:8188").rstrip("/")
-    if not (base.startswith("http://127.0.0.1:") or base.startswith("http://localhost:") or
-            base.startswith("http://comfyui:")):
-        raise HTTPException(503, "Image service must be local")
+    base = local_service(os.environ.get("ATHLETE_COMFY_URL", "http://127.0.0.1:8188"), "comfyui")
     try:
         request = urllib.request.Request(base + path,
             data=json.dumps(body).encode() if body is not None else None,
             headers={"Content-Type": "application/json"} if body is not None else {})
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with direct_http.open(request, timeout=timeout) as response:
             return response.read(6_000_001)
     except (urllib.error.URLError, TimeoutError) as error:
         raise HTTPException(503, "Local image service unavailable") from error
 
 
-from .privacy import optional_access, require
 
 def mount(app, current_user):
     photos_access = optional_access(current_user, "photos")

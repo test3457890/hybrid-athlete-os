@@ -153,6 +153,7 @@ def initialize():
         db.executescript(SCHEMA)
         db.execute("DROP TRIGGER IF EXISTS prevent_admin_allergen_change")
         db.execute("INSERT OR IGNORE INTO account_sequence VALUES(1,0)")
+        db.execute("UPDATE account_sequence SET last_id=max(last_id,(SELECT coalesce(max(id),0) FROM users))")
         for table, column, definition in [
             ("exercises", "video_url", "TEXT"),
             ("workout_sessions", "completed_at", "TEXT"),

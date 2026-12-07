@@ -140,7 +140,7 @@ export default function FormLab({ canUpload = false }) {
       if (ticket !== resource.current.generation) return
       setSource('camera'); setStatus('Live camera analysis is running on this device.')
       loop(ticket, PoseLandmarker.POSE_CONNECTIONS)
-    } catch { stop(); setStatus('Camera or pose model unavailable. Check permissions and the first-use download. No video was uploaded.') }
+    } catch { if (ticket !== resource.current.generation) return; stop(); setStatus('Camera or pose model unavailable. Check permissions and whether pose assets are installed. No video was uploaded.') }
   }
 
   async function startFile(file) {

@@ -94,9 +94,9 @@ def mount(app, current_user):
                 'free_coach_messages_per_week': FREE_AI_PER_WEEK,
                 'free_coach_messages_used': used['requests'] if used else 0,
                 'features': {'free': ['Unlimited workout and food logs', 'Allergen checks and backups',
-                                      'Live on-device form preview', '10 local AI coach messages weekly'],
+                                      'Live on-device movement preview', '10 local AI coach messages weekly'],
                              'pro': ['Everything in Free', 'Unlimited local AI coach messages',
-                                     'On-device uploaded video form review']}}
+                                     'On-device movement review of selected videos']}}
 
     @app.post('/api/plans/checkout')
     def checkout(choice: CheckoutChoice, user=Depends(current_user)):

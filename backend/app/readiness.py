@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from .database import connect, database_path
+from .privacy import optional_access, remember, require
 
 
 class CheckIn(BaseModel):
@@ -31,7 +32,6 @@ def recovery_alert(body_battery, rhr, baseline):
     return reasons
 
 
-from .privacy import optional_access, remember, require
 
 def mount(app, current_user):
     readiness_access = optional_access(current_user, "readiness")

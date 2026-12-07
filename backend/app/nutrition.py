@@ -4,6 +4,8 @@ from datetime import date
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from .privacy import optional_access, remember, require
+
 from .database import connect
 
 ALIASES = {
@@ -80,7 +82,6 @@ def fueling_timeline(duration, is_ruck):
     }
 
 
-from .privacy import optional_access, remember, require
 
 def mount(app, current_user):
     nutrition_access = optional_access(current_user, "nutrition")

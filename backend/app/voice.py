@@ -7,12 +7,13 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from .privacy import optional_access
+
 
 class Speak(BaseModel):
     text: str = Field(min_length=1, max_length=500)
 
 
-from .privacy import optional_access
 
 def mount(app, current_user):
     voice_access = optional_access(current_user, "voice")
@@ -20,7 +21,11 @@ def mount(app, current_user):
 
     @app.post("/api/voice/transcribe")
     async def transcribe(request: Request, user=Depends(voice_access)):
-        audio = await request.body()
+        audio = bytearray()
+        async for chunk in request.stream():
+            audio.extend(chunk)
+            if len(audio) > 5_000_000:
+                raise HTTPException(413, "Audio must be between 1 byte and 5 MB")
         if not audio or len(audio) > 5_000_000:
             raise HTTPException(413, "Audio must be between 1 byte and 5 MB")
         try:
@@ -42,6 +47,8 @@ def mount(app, current_user):
 
     @app.post("/api/voice/speak")
     def speak(item: Speak, user=Depends(voice_access)):
+        if os.environ.get("HF_HUB_OFFLINE") != "1":
+            raise HTTPException(503, "Install voice assets offline and set HF_HUB_OFFLINE=1 before starting the server.")
         try:
             from kokoro import KPipeline
             import soundfile as sf
