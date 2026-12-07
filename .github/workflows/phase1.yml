@@ -48,7 +48,7 @@ jobs:
       - run: npx cap add android
       - run: npm run native:android
       - run: test -f android/app/src/main/AndroidManifest.xml
-      - run: rg 'android.permission.CAMERA|android.permission.RECORD_AUDIO' android/app/src/main/AndroidManifest.xml
+      - run: node -e "const s=require('fs').readFileSync('android/app/src/main/AndroidManifest.xml','utf8'); for(const p of ['CAMERA','RECORD_AUDIO']) if(!s.includes('android.permission.'+p)) process.exit(1)"
   docker-smoke:
     runs-on: ubuntu-latest
     env:
