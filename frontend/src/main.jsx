@@ -2,11 +2,15 @@ import React, { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import Workspace from './Workspace.jsx'
 import OfflineJournal from './OfflineJournal.jsx'
+import { Capacitor } from '@capacitor/core'
+import { apiUrl } from './apiUrl.js'
 import './style.css'
 
 async function request(path, options = {}, token) {
   const { asBlob, ...fetchOptions } = options
-  const response = await fetch(path, {
+  const response = await fetch(apiUrl(path, {
+    native: Capacitor.isNativePlatform(), base: import.meta.env.VITE_API_BASE_URL || '',
+  }), {
     ...fetchOptions,
     headers: {
       'Content-Type': 'application/json',
@@ -96,6 +100,8 @@ function App() {
           <div className="eyebrow mb-6 inline-flex rounded-full border border-[#6b5535] bg-[#30291f] px-4 py-2 text-xs font-semibold tracking-[.18em] text-[#efbd71]">BUILT FOR THE WHOLE ATHLETE</div>
           <h1 className="max-w-xl text-5xl font-semibold leading-[1.08] tracking-tight md:text-7xl">Train with<br/><span className="text-[#e5a74c]">intention.</span></h1>
           <p className="mt-8 max-w-lg text-lg leading-8 text-[#bcb4a5]">One place for stronger sessions, smarter fueling, and movement you can see. Train with an on-device form lab and a private local coach.</p>
+          {Capacitor.isNativePlatform() && !import.meta.env.VITE_API_BASE_URL &&
+            <p role="alert" className="mt-4 rounded-xl bg-[#49302b] p-4 text-[#ffd3bd]">This mobile build needs an HTTPS training server address before you can sign in.</p>}
           <div className="mt-10 flex flex-wrap gap-3 text-sm text-[#d5cbb9]">
             <span className="rounded-lg border border-[#3c392f] px-4 py-2">Local SQLite data</span>
             <span className="rounded-lg border border-[#3c392f] px-4 py-2">Private accounts</span>

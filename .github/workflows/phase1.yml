@@ -31,6 +31,24 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run test:form
       - run: npm run build
+  native-scaffold:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      VITE_API_BASE_URL: https://training.example.invalid
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: npx cap add android
+      - run: npm run native:android
+      - run: test -f android/app/src/main/AndroidManifest.xml
+      - run: rg 'android.permission.CAMERA|android.permission.RECORD_AUDIO' android/app/src/main/AndroidManifest.xml
   docker-smoke:
     runs-on: ubuntu-latest
     env:

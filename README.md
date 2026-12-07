@@ -100,7 +100,33 @@ Open `http://127.0.0.1:5173`. Docker data is stored in named volumes. The Ollama
 
 ## Platforms and billing setup
 
-On Windows and Linux, run the local server and open the web app in a modern desktop browser. On Android, iPhone and iPad, the responsive web interface can run in a browser or be added to the home screen after you deploy an HTTPS instance reachable by the device. A local Vite server on your computer is not automatically reachable from another device. Camera access requires HTTPS or localhost. The PWA provides the interface; installable native Android/iOS packages require Android Studio or Xcode, platform accounts, store billing implementation, receipt verification, device tests and store review. Native macOS and Windows installers are not provided.
+On Windows and Linux, run the local server and open the web app in a modern desktop browser. On Android, iPhone and iPad, the responsive web interface can run in a browser or be added to the home screen after you deploy an HTTPS instance reachable by the device. A local Vite server on your computer is not automatically reachable from another device. Camera access requires HTTPS or localhost. Native macOS and Windows installers are not provided.
+
+### Generate native development projects
+
+Native WebViews require an HTTPS backend that the phone can reach; `127.0.0.1` on a phone refers to the phone. This is a development scaffold, not a deployable paid app. Set a public HTTPS API origin when building the web assets, for example `VITE_API_BASE_URL=https://training.example.com` (use your own origin; the sample address is not a running service). It is embedded in the app bundle and is not a secret. The API address rejects cleartext HTTP and embedded credentials. Configure the backend with `ATHLETE_NATIVE_ORIGINS=capacitor://localhost,http://localhost` to allow the two exact native WebView origins; the backend does not enable this cross-origin access by default. Secure the server, TLS and database before exposing personal records.
+
+On a computer with Android Studio and its SDK:
+
+```bash
+cd frontend
+npm install
+npx cap add android
+npm run native:android
+npx cap open android
+```
+
+On a Mac with Xcode for iPhone and iPad:
+
+```bash
+cd frontend
+npm install
+npx cap add ios
+npm run native:ios
+npx cap open ios
+```
+
+Set `VITE_API_BASE_URL` in the shell that runs the `native:*` command. The commands copy the built web bundle and add camera/microphone usage declarations to the generated projects. Run them again after web changes. GitHub Actions checks Android project generation, but does not compile or sign an APK/IPA or test an actual camera. The iOS project has not been generated or tested on a Mac. Native billing, HealthKit/Health Connect, device testing, developer accounts and store review remain outstanding. Android and iOS app stores require their own compliant digital subscription billing; this app hides web Stripe checkout in native wrappers.
 
 For **web subscriptions only**, create a Stripe account and two recurring products at your chosen final prices. Install `backend/requirements-billing.txt` and set these server-only environment variables: `ATHLETE_STRIPE_SECRET_KEY`, `ATHLETE_STRIPE_WEBHOOK_SECRET`, `ATHLETE_STRIPE_PRICE_MONTHLY`, `ATHLETE_STRIPE_PRICE_YEARLY`, `ATHLETE_WEB_ORIGIN` (the HTTPS origin without a path). Register the `/api/plans/stripe/webhook` endpoint in Stripe for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, and `customer.subscription.deleted`. Configure Stripe's customer portal, tax and merchant details in the dashboard. Do not commit secrets. A signed subscription event with a configured price activates Pro; a browser redirect does not. Exercise the subscription lifecycle in Stripe test mode and verify live webhooks before accepting real payments. Never expose this development server or its database publicly without a production security and privacy review.
 
