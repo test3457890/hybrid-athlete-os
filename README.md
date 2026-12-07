@@ -79,6 +79,8 @@ Use Readiness → Download backup with images to export your account's structure
 
 Run [Ollama](https://docs.ollama.com/) locally and install a model matching `ATHLETE_OLLAMA_MODEL` (defaults to `gemma4:12b`). Install `backend/requirements-ai.txt` for local Chroma vector retrieval and pull `nomic-embed-text` for embeddings. If Chroma or its embedding model is unavailable, the coach uses the latest five account-specific records. The chat model is required; requests return a clear error when it is unavailable. The coach never sends data to a cloud fallback.
 
+In Settings, download your own coach conversation `.jsonl` and Ollama `Modelfile` for optional local experiments. Review generated responses and personal details before using them as training data. This export contains coaching exchanges only; the separate Readiness backup covers workout and food records. It does not train a model automatically.
+
 For voice transcription and synthesis, install `backend/requirements-voice.txt`, install the desired faster-whisper model on the same machine in advance, and install the system speech dependency required by Kokoro (for example `espeak-ng`). Voice recordings are discarded after transcription. Browser microphone permission is requested only when you choose Dictate.
 
 For food photos, use the optional local Ollama vision model. Scans remain flagged as unverified and are never silently copied into the food log. Scan images are stored under `data/photos/<user id>/` and can be deleted through `DELETE /api/nutrition/photo-scan/{id}`.

@@ -14,6 +14,18 @@ test('Free plan exposes live Form Lab but gates uploaded video and checkout', as
   await expect(page.getByText('Subscriptions are coming soon.')).toBeVisible()
 })
 
+test('signed-in user can download their coach export from settings', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('Username', { exact: true }).fill('admin')
+  await page.getByLabel('Password', { exact: true }).fill(process.env.ATHLETE_ADMIN_PASSWORD)
+  await page.locator('form').first().getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('button', { name: 'settings', exact: true }).click()
+  const pending = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download coach JSONL' }).click()
+  const downloaded = await pending
+  expect(downloaded.suggestedFilename()).toBe('athlete-coach.jsonl')
+})
+
 test('sign in, log a workout, and reject an unverified meal', async ({ page }) => {
   await page.goto('/')
   await page.getByLabel('Username', { exact: true }).fill('admin')
