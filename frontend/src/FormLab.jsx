@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { evaluatePose, newRepState, advanceRep } from './formMetrics.js'
+import { bounded } from './formAsync.js'
 
 const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm'
 const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'
@@ -50,6 +51,17 @@ export default function FormLab({ canUpload = false }) {
     current.stream?.getTracks().forEach(track => track.stop())
     if (current.url) URL.revokeObjectURL(current.url)
     current.model?.close()
+  }, [])
+
+  useEffect(() => {
+    const onBackground = () => {
+      if (document.hidden && resource.current.stream) {
+        stop()
+        setStatus('Camera stopped when the app moved to the background.')
+      }
+    }
+    document.addEventListener('visibilitychange', onBackground)
+    return () => document.removeEventListener('visibilitychange', onBackground)
   }, [])
 
   async function loadModel() {
@@ -114,10 +126,12 @@ export default function FormLab({ canUpload = false }) {
     const ticket = resource.current.generation
     setStatus('Loading the pose model; the first use needs an internet connection…')
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false })
+      const stream = await bounded(
+        () => navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false }),
+        20000, late => late.getTracks().forEach(track => track.stop()))
       if (ticket !== resource.current.generation) { stream.getTracks().forEach(track => track.stop()); return }
       resource.current.stream = stream
-      const { model, PoseLandmarker } = await loadModel()
+      const { model, PoseLandmarker } = await bounded(loadModel, 45000, late => late.model.close())
       if (ticket !== resource.current.generation) { model.close(); return }
       resource.current.model = model
       video.current.srcObject = stream
@@ -138,7 +152,7 @@ export default function FormLab({ canUpload = false }) {
     const ticket = resource.current.generation
     setStatus('Loading the pose model; the first use needs an internet connection…')
     try {
-      const { model, PoseLandmarker } = await loadModel()
+      const { model, PoseLandmarker } = await bounded(loadModel, 45000, late => late.model.close())
       if (ticket !== resource.current.generation) { model.close(); return }
       resource.current.model = model
       resource.current.url = URL.createObjectURL(file)
@@ -175,6 +189,9 @@ export default function FormLab({ canUpload = false }) {
         <video ref={video} playsInline muted={source === 'camera'} controls={source === 'file'}
           onSeeked={() => { if (source === 'file') resetAnalysis() }}
           onEnded={() => { if (source === 'file') setStatus('Video finished. This summary covers observed frames only.') }}
+          onError={() => { if (source === 'file' && resource.current.url) {
+            stop(); setStatus('This device cannot decode the selected video.')
+          } }}
           aria-label="Local form analysis video" />
         <canvas ref={canvas} aria-hidden="true" />
         {source === 'none' && <div className="form-placeholder">Camera or video preview will appear here.</div>}
