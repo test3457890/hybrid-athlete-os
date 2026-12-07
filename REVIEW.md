@@ -26,6 +26,7 @@ Review the current `main` branch of `test3457890/hybrid-athlete-os` against the 
 - Offline queue covers energy check-ins, single workout sets, multi-set sessions, and manually labeled meals; photos still require a reachable backend.
 - Garmin Personal API returns a per-request raw preview only; data are not normalized into readiness or refreshed in the background.
 - Google Health API v4 OAuth and native Android Health Connect / iOS HealthKit permissions and imports are not wired. Native projects need SDKs, provider credentials, and a public privacy-policy URL.
+- Native scaffold includes explicit HTTPS API origin handling, exact WebView CORS origins and camera/microphone declarations. CI assembles an Android debug package with a placeholder server address; a device run, iOS build, actual camera access, API connectivity and store submission still need verification. No developer billing accounts are configured.
 - Group coach uses opted-in shared workout counts, not private fitness baselines.
 - Chroma indexing occurs when the coach retrieves memory; it is optional and not an always-on background indexing service.
 - Photo estimates are flagged unverified; the user can save a reviewed meal with separately entered verified ingredients and values. Model guesses do not become food logs automatically. Image generation depends on a user-supplied ComfyUI API workflow.

@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import jwt
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt.exceptions import InvalidTokenError
 from pydantic import BaseModel, Field
@@ -46,6 +47,15 @@ def create_app():
         raise RuntimeError("Set ATHLETE_JWT_SECRET to a random string of at least 32 characters")
     initialize()
     app = FastAPI(title="Hybrid Athlete OS", version="0.1.0")
+    native_origins = [origin.strip() for origin in os.environ.get('ATHLETE_NATIVE_ORIGINS', '').split(',')
+                      if origin.strip()]
+    allowed_native = {'capacitor://localhost', 'http://localhost'}
+    if any(origin not in allowed_native for origin in native_origins):
+        raise RuntimeError('ATHLETE_NATIVE_ORIGINS accepts only capacitor://localhost and http://localhost')
+    if native_origins:
+        app.add_middleware(CORSMiddleware, allow_origins=native_origins, allow_credentials=False,
+                           allow_methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+                           allow_headers=['Authorization', 'Content-Type'])
 
     def current_user(auth: HTTPAuthorizationCredentials = Depends(bearer)):
         try:

@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), VitePWA({
+  plugins: [react(), tailwindcss(), ...(process.env.VITE_NATIVE_BUILD === '1' ? [] : [VitePWA({
     registerType: 'prompt',
     manifest: {
       name: 'Hybrid Athlete OS',
@@ -20,7 +20,7 @@ export default defineConfig({
       ],
     },
     workbox: { navigateFallback: '/index.html', runtimeCaching: [] },
-  })],
+  })])],
   server: {
     proxy: { '/api': process.env.VITE_API_PROXY || 'http://127.0.0.1:8000' },
   },
