@@ -99,6 +99,19 @@ For generated illustrations, configure `ATHLETE_COMFY_WORKFLOW` with the absolut
 
 The photo scan displays an unverified calorie range, fluid estimate (ml and fl oz), and macro estimates. To save a meal, fill in the actual complete ingredients and values you verified from its label or recipe, then check the label and cross-contact confirmation. The model's guesses are never automatically written into the food log.
 
+## Update a Windows source checkout
+
+For a Windows Git checkout, stop the local frontend and backend or stop the Compose services before applying an update. Export or back up local data first. The updater only advances the checkout. Restart with the setup commands above, or run `docker compose up --build -d` again for Compose. Your environment files and saved SQLite or volume data are outside the update unless tracked in Git.
+
+Run these from the project folder. The first command checks the official GitHub repository. The second applies a fast-forward to a clean `main` checkout.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File scripts/update-source.ps1
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File scripts/update-source.ps1 -Apply
+```
+
+Keep a normal Git clone for source updates. If you use a downloaded ZIP, get a fresh source copy and move your own settings and data using this project's backup instructions.
+
 ## Docker
 
 Set `ATHLETE_JWT_SECRET`, `ATHLETE_ADMIN_PASSWORD`, and `ATHLETE_ADMIN_ALLERGENS` in your shell (as in the local setup above), then run:
