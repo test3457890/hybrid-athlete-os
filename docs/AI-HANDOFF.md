@@ -27,11 +27,11 @@
 
 - Branch: `feat/form-lab-summary-and-readiness-export`
 - Baseline `main` SHA: `fa99b147820b71c0522d745a7446c49dd5f0090c`
-- Feature commit SHA: pending commit.
+- Feature commit SHA: `fc6331297101d1f36e83d696b5db5fbf9ff241a1`
 
 ## Pull request link
 
-- Pending Draft PR creation after push.
+- https://github.com/test3457890/hybrid-athlete-os/pull/34 (Draft PR #34)
 
 ## Tests performed and actual results
 
