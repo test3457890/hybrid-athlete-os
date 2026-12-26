@@ -98,6 +98,69 @@ def mount(app, current_user):
                     item.sleep_score, item.energy_1_to_10, "[]"))
         return {"imported": len(entries)}
 
+    def _csv_safe(value):
+        if value is None:
+            return ""
+        text = str(value)
+        if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+            return "'" + text
+        return text
+
+    @app.get("/api/readiness/summary")
+    def readiness_summary(user=Depends(current_user)):
+        with connect() as db:
+            rows = db.execute(
+                """SELECT date, rhr_7d, body_battery, sleep_score, energy_1_to_10
+                   FROM readiness_logs WHERE user_id=? ORDER BY date DESC, id DESC LIMIT 100""",
+                (user["id"],),
+            ).fetchall()
+        total = len(rows)
+        missing = {
+            "rhr_7d": sum(1 for r in rows if r["rhr_7d"] is None),
+            "body_battery": sum(1 for r in rows if r["body_battery"] is None),
+            "sleep_score": sum(1 for r in rows if r["sleep_score"] is None),
+        }
+        rhr_present = sum(1 for r in rows if r["rhr_7d"] is not None)
+        explanations = []
+        if total == 0:
+            explanations.append("No readiness check-ins recorded yet. Summary values stay empty until you choose to log entries.")
+        else:
+            if rhr_present < 7:
+                explanations.append(f"Only {rhr_present} of 7 entries include resting heart rate; a 14-day RHR baseline is not yet available.")
+            for field, label in (("body_battery", "body battery"), ("sleep_score", "sleep score")):
+                if missing[field] > 0:
+                    explanations.append(f"{missing[field]} of {total} entries omit optional {label} data; missing fields are left blank, not estimated.")
+            if not explanations:
+                explanations.append("All listed optional readiness fields are present for the recent entries.")
+        return {
+            "entry_count": total,
+            "missing_optional_fields": missing,
+            "rhr_baseline_ready": rhr_present >= 7,
+            "rhr_entries_present": rhr_present,
+            "incomplete_data_explanations": explanations,
+            "disclaimer": "Informational tracking summary only; not medical advice, diagnosis, or dietary prescription.",
+        }
+
+    @app.get("/api/readiness/export.csv")
+    def readiness_csv(user=Depends(current_user)):
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(("date", "source_provider", "rhr_7d", "body_battery", "sleep_score", "energy_1_to_10", "activity_tags", "alert_status"))
+        with connect() as db:
+            rows = db.execute(
+                """SELECT date, source_provider, rhr_7d, body_battery, sleep_score, energy_1_to_10, activity_tags_json, alert_status
+                   FROM readiness_logs WHERE user_id=? ORDER BY date DESC, id DESC""",
+                (user["id"],),
+            ).fetchall()
+            for row in rows:
+                writer.writerow(tuple(_csv_safe(v) for v in row))
+        output.seek(0)
+        return StreamingResponse(
+            iter([output.getvalue()]),
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="readiness-checkins.csv"'},
+        )
+
     @app.get("/api/export/backup")
     def backup(user=Depends(current_user)):
         # Keep ownership filters explicit; do not export tokens, password hashes or other users' records.

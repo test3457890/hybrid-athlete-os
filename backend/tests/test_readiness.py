@@ -92,3 +92,48 @@ def test_offline_replay_does_not_duplicate_checkin(tmp_path, monkeypatch):
     assert first.json()["id"] == replay.json()["id"]
     assert replay.json()["duplicate"] is True
     assert len(c.get("/api/readiness", headers=headers).json()) == 1
+
+
+def test_readiness_summary_and_csv_export(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATHLETE_DB_PATH", str(tmp_path / "summary.db"))
+    monkeypatch.setenv("ATHLETE_JWT_SECRET", "test-secret-at-least-thirty-two-characters")
+    monkeypatch.setenv("ATHLETE_ADMIN_PASSWORD", "test admin password 123")
+    monkeypatch.setenv("ATHLETE_ADMIN_ALLERGENS", "example-allergen")
+    from app import main, seed
+    importlib.reload(main)
+    seed.seed()
+    c = TestClient(main.app)
+    token = c.post("/api/auth/login", json={"username": "admin", "password": "test admin password 123"}).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    enable(c, headers, "readiness")
+
+    empty = c.get("/api/readiness/summary", headers=headers).json()
+    assert empty["entry_count"] == 0 and empty["rhr_baseline_ready"] is False
+    assert "not medical advice" in empty["disclaimer"].lower()
+
+    for day in range(1, 4):
+        assert c.post("/api/readiness", headers=headers, json={
+            "date": f"2026-12-{day:02d}", "rhr_7d": 58, "energy_1_to_10": 6,
+            "activity_tags": ["=SUM(A1:A2)"],
+        }).status_code == 201
+    partial = c.get("/api/readiness/summary", headers=headers).json()
+    assert partial["entry_count"] == 3 and partial["rhr_baseline_ready"] is False
+    assert partial["missing_optional_fields"]["body_battery"] == 3
+    assert any("not yet available" in msg for msg in partial["incomplete_data_explanations"])
+
+    for day in range(4, 8):
+        assert c.post("/api/readiness", headers=headers, json={
+            "date": f"2026-12-{day:02d}", "rhr_7d": 58, "body_battery": 75, "sleep_score": 82, "energy_1_to_10": 7,
+        }).status_code == 201
+    complete = c.get("/api/readiness/summary", headers=headers).json()
+    assert complete["rhr_baseline_ready"] is True
+
+    csv_resp = c.get("/api/readiness/export.csv", headers=headers)
+    assert csv_resp.status_code == 200
+    assert "readiness-checkins.csv" in csv_resp.headers["content-disposition"]
+    lines = csv_resp.text.splitlines()
+    assert lines[0] == "date,source_provider,rhr_7d,body_battery,sleep_score,energy_1_to_10,activity_tags,alert_status"
+    assert len(lines) == 8
+    assert "2026-12-01" in csv_resp.text and "manual" in csv_resp.text
+    assert c.get("/api/readiness/export.csv").status_code in (401, 403)
+    assert c.get("/api/readiness/summary").status_code in (401, 403)
