@@ -9,15 +9,18 @@ $originalLocation = Get-Location
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('portfolio-source-' + [guid]::NewGuid().ToString('N'))
 $remoteDir = Join-Path $tmp 'origin.git'
 $producer = Join-Path $tmp 'producer'
-$script:fixtureCheckout = Join-Path $tmp 'checkout'
-$script:origin = "https://github.com/$Repository.git"
-$script:answer = 'n'
-$script:simulateMove = $false
-$script:advertisements = 0
-$script:asked = 0
-$script:merged = 0
-$script:fakePythonLog = Join-Path $tmp 'python.log'
-$script:oldLogEnv = $env:PORTFOLIO_FIXTURE_PYTHON_LOG
+$global:PortfolioFixtureState = @{
+    fixtureCheckout = Join-Path $tmp 'checkout'
+    origin = "https://github.com/$Repository.git"
+    answer = 'n'
+    simulateMove = $false
+    advertisements = 0
+    asked = 0
+    merged = 0
+    fakePythonLog = Join-Path $tmp 'python.log'
+    oldLogEnv = $env:PORTFOLIO_FIXTURE_PYTHON_LOG
+    realGit = $realGit
+}
 $relative = if ($Squadron) { 'update.ps1' } elseif ($Repository -eq 'test3457890/Project-Ridgeline') { 'tools/update-source.ps1' } else { 'scripts/update-source.ps1' }
 function RealGit {
     $output = & $realGit @args
@@ -26,34 +29,34 @@ function RealGit {
 }
 function git {
     # All invoked operations stay inside the disposable clone and local bare origin.
-    if ($args.Count -lt 3 -or $args[0] -ne '-C' -or $args[1] -ne $script:fixtureCheckout) {
+    if ($args.Count -lt 3 -or $args[0] -ne '-C' -or -not [string]::Equals([IO.Path]::GetFullPath([string]$args[1]), [IO.Path]::GetFullPath($global:PortfolioFixtureState.fixtureCheckout), [StringComparison]::OrdinalIgnoreCase)) {
         throw "Unexpected git invocation: $args"
     }
     if ($args[2] -eq 'remote' -and $args[3] -eq 'get-url') {
         $global:LASTEXITCODE = 0
-        return $script:origin
+        return $global:PortfolioFixtureState.origin
     }
     if ($args[2] -eq 'ls-remote') {
-        $script:advertisements++
-        if ($script:simulateMove -and $script:advertisements -ge 2) {
+        $global:PortfolioFixtureState.advertisements++
+        if ($global:PortfolioFixtureState.simulateMove -and $global:PortfolioFixtureState.advertisements -ge 2) {
             $global:LASTEXITCODE = 0
             return ('a' * 40 + " refs/heads/main")
         }
     }
-    if ($args[2] -eq 'merge') { $script:merged++ }
-    $output = & $realGit @args
+    if ($args[2] -eq 'merge') { $global:PortfolioFixtureState.merged++ }
+    $output = & $global:PortfolioFixtureState.realGit @args
     $global:LASTEXITCODE = $LASTEXITCODE
     return $output
 }
 function Read-Host {
-    $script:asked++
-    return $script:answer
+    $global:PortfolioFixtureState.asked++
+    return $global:PortfolioFixtureState.answer
 }
 function Assert-Equal($Expected, $Actual, [string]$Message) {
     if ($Expected -ne $Actual) { throw "$Message (expected $Expected; got $Actual)" }
 }
 function Invoke-Scenario([bool]$CheckOnly=$false, [string]$ErrorPattern='') {
-    $script:advertisements=0
+    $global:PortfolioFixtureState.advertisements=0
     $failure=$null
     try {
         if ($Squadron) {
@@ -87,9 +90,9 @@ try {
     RealGit -C $producer commit -m 'Base fixture' | Out-Null
     RealGit -C $producer remote add origin $remoteDir
     RealGit -C $producer push origin main | Out-Null
-    RealGit clone $remoteDir $script:fixtureCheckout | Out-Null
-    $fixtureScript = Join-Path $script:fixtureCheckout $relative
-    $initial = RealGit -C $script:fixtureCheckout rev-parse HEAD
+    RealGit clone $remoteDir $global:PortfolioFixtureState.fixtureCheckout | Out-Null
+    $fixtureScript = Join-Path $global:PortfolioFixtureState.fixtureCheckout $relative
+    $initial = RealGit -C $global:PortfolioFixtureState.fixtureCheckout rev-parse HEAD
     Set-Content -LiteralPath (Join-Path $producer 'fixture.txt') -Value 'updated'
     RealGit -C $producer commit -am 'New fixture revision' | Out-Null
     RealGit -C $producer push origin main | Out-Null
@@ -97,49 +100,50 @@ try {
 
     if ($Squadron) {
         # Fake interpreter logs the requested commands and never installs dependencies.
-        $scripts = Join-Path $script:fixtureCheckout '.venv/Scripts'
+        $scripts = Join-Path $global:PortfolioFixtureState.fixtureCheckout '.venv/Scripts'
         [void][IO.Directory]::CreateDirectory($scripts)
-        $env:PORTFOLIO_FIXTURE_PYTHON_LOG = $script:fakePythonLog
+        $env:PORTFOLIO_FIXTURE_PYTHON_LOG = $global:PortfolioFixtureState.fakePythonLog
         Add-Type -TypeDefinition 'using System; using System.IO; public static class PortfolioPythonFixture { public static int Main(string[] args) { File.AppendAllText(Environment.GetEnvironmentVariable("PORTFOLIO_FIXTURE_PYTHON_LOG"), String.Join(" ", args) + Environment.NewLine); return 0; } }' -OutputAssembly (Join-Path $scripts 'python.exe') -OutputType ConsoleApplication
     }
     Invoke-Scenario $true
-    Assert-Equal 0 $script:asked 'Check only must not ask to install'
-    Assert-Equal $initial (RealGit -C $script:fixtureCheckout rev-parse HEAD) 'Check only preserves HEAD'
+    Assert-Equal 0 $global:PortfolioFixtureState.asked 'Check only must not ask to install'
+    Assert-Equal $initial (RealGit -C $global:PortfolioFixtureState.fixtureCheckout rev-parse HEAD) 'Check only preserves HEAD'
     Invoke-Scenario
-    Assert-Equal 1 $script:asked 'Decline prompts exactly once'
-    Assert-Equal 0 $script:merged 'Decline never merges'
-    Assert-Equal $initial (RealGit -C $script:fixtureCheckout rev-parse HEAD) 'Decline preserves HEAD'
-    $dirty = Join-Path $script:fixtureCheckout 'untracked.txt'
+    Assert-Equal 1 $global:PortfolioFixtureState.asked 'Decline prompts exactly once'
+    Assert-Equal 0 $global:PortfolioFixtureState.merged 'Decline never merges'
+    Assert-Equal $initial (RealGit -C $global:PortfolioFixtureState.fixtureCheckout rev-parse HEAD) 'Decline preserves HEAD'
+    $dirty = Join-Path $global:PortfolioFixtureState.fixtureCheckout 'untracked.txt'
     Set-Content -LiteralPath $dirty -Value 'preserve'
     Invoke-Scenario $false 'local changes|local files changed'
     Assert-Equal 'preserve' (Get-Content -LiteralPath $dirty) 'Dirty file preserved'
     Remove-Item -LiteralPath $dirty
-    RealGit -C $script:fixtureCheckout switch -c fixture-other | Out-Null
+    RealGit -C $global:PortfolioFixtureState.fixtureCheckout switch -c fixture-other | Out-Null
     Invoke-Scenario $false 'Switch to main|Checkout, branch'
-    RealGit -C $script:fixtureCheckout switch main | Out-Null
-    $script:origin='https://example.invalid/other.git'
+    RealGit -C $global:PortfolioFixtureState.fixtureCheckout switch main | Out-Null
+    $global:PortfolioFixtureState.origin='https://example.invalid/other.git'
     Invoke-Scenario $false 'official|Unofficial'
-    $script:origin="https://github.com/$Repository.git"
-    $script:answer='y'
-    $script:simulateMove=$true
+    $global:PortfolioFixtureState.origin="https://github.com/$Repository.git"
+    $global:PortfolioFixtureState.answer='y'
+    $global:PortfolioFixtureState.simulateMove=$true
     Invoke-Scenario $false 'moved'
-    Assert-Equal $initial (RealGit -C $script:fixtureCheckout rev-parse HEAD) 'Remote movement preserves HEAD'
-    $script:simulateMove=$false
+    Assert-Equal $initial (RealGit -C $global:PortfolioFixtureState.fixtureCheckout rev-parse HEAD) 'Remote movement preserves HEAD'
+    $global:PortfolioFixtureState.simulateMove=$false
     Invoke-Scenario
-    Assert-Equal 1 $script:merged 'Exactly one merge'
-    Assert-Equal $latest (RealGit -C $script:fixtureCheckout rev-parse HEAD) 'Accepted exact revision'
-    Assert-Equal 'updated' (Get-Content -LiteralPath (Join-Path $script:fixtureCheckout 'fixture.txt')) 'Updated fixture file'
+    Assert-Equal 1 $global:PortfolioFixtureState.merged 'Exactly one merge'
+    Assert-Equal $latest (RealGit -C $global:PortfolioFixtureState.fixtureCheckout rev-parse HEAD) 'Accepted exact revision'
+    Assert-Equal 'updated' (Get-Content -LiteralPath (Join-Path $global:PortfolioFixtureState.fixtureCheckout 'fixture.txt')) 'Updated fixture file'
     if ($Squadron) {
-        $calls=@(Get-Content -LiteralPath $script:fakePythonLog)
+        $calls=@(Get-Content -LiteralPath $global:PortfolioFixtureState.fakePythonLog)
         Assert-Equal 3 $calls.Count 'Only three approved environment calls'
         if ($calls[0] -notmatch '^-m pip install -r ' -or $calls[1] -ne '-m ai314 doctor' -or $calls[2] -ne '-m pytest -q') { throw 'Unexpected environment operation' }
     }
     Invoke-Scenario $true
-    Assert-Equal 1 $script:merged 'Up-to-date never reinstalls'
+    Assert-Equal 1 $global:PortfolioFixtureState.merged 'Up-to-date never reinstalls'
     Write-Host 'PASS: check, decline, dirty checkout, wrong branch, wrong origin, remote movement, exact fast-forward and current revision.'
 } finally {
     Set-Location $originalLocation
-    $env:PORTFOLIO_FIXTURE_PYTHON_LOG = $script:oldLogEnv
+    $env:PORTFOLIO_FIXTURE_PYTHON_LOG = $global:PortfolioFixtureState.oldLogEnv
+    Remove-Variable -Scope Global -Name PortfolioFixtureState -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
 }
 exit 0
