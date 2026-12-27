@@ -1,7 +1,7 @@
-name: Portfolio platform updater syntax
+name: Portfolio platform updater behavior
 on:
   pull_request:
-    paths: ['scripts/update-source.ps1', '.github/workflows/portfolio-platform.yml']
+    paths: ['scripts/update-source.ps1', 'tools/portfolio-update/test_source_adapter.ps1', '.github/workflows/portfolio-platform.yml']
 permissions:
   contents: read
 jobs:
@@ -18,3 +18,8 @@ jobs:
           $errors = $null
           [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/update-source.ps1').Path, [ref]$tokens, [ref]$errors)
           if ($errors.Count) { $errors | Format-List; throw 'Updater syntax errors' }
+      - name: Verify update behavior using disposable Git repositories
+        shell: powershell
+        run: |
+          & 'tools/portfolio-update/test_source_adapter.ps1' -Updater 'scripts/update-source.ps1' -Repository 'test3457890/hybrid-athlete-os'
+          if ($LASTEXITCODE -ne 0) { throw 'Updater behavioral fixture failed' }
