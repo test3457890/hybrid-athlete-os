@@ -1,2 +1,2 @@
 -r requirements.txt
-stripe==17.1.0
+stripe==17.2.0
