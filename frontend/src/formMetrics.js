@@ -73,3 +73,34 @@ export function advanceRep(state, feedback, exercise, seconds) {
   }
   return next
 }
+
+export function summarizeMovementSession(state, exercise = 'squat') {
+  const safe = state || newRepState()
+  const sampledFrames = Number.isFinite(safe.sampledFrames) ? Math.max(0, Math.floor(safe.sampledFrames)) : 0
+  const visibleFrames = Number.isFinite(safe.visibleFrames) ? Math.max(0, Math.min(sampledFrames, Math.floor(safe.visibleFrames))) : 0
+  const count = Number.isFinite(safe.count) ? Math.max(0, Math.floor(safe.count)) : 0
+  const visibilityRatio = sampledFrames > 0 ? Math.round((visibleFrames / sampledFrames) * 1000) / 1000 : 0
+  let completeness = 'observed'
+  let explanation = 'Visible movement estimate recorded from landmarks present in the frame.'
+  if (sampledFrames === 0) {
+    completeness = 'no-frames'
+    explanation = 'No frames were sampled yet. Movement counts remain incomplete until video or camera frames are analyzed.'
+  } else if (visibleFrames === 0) {
+    completeness = 'no-visible-landmarks'
+    explanation = 'No sampled frame had enough visible side-view joints to estimate angles. Repetitions could not be counted.'
+  } else if (visibilityRatio < 0.8) {
+    completeness = 'partial-visibility'
+    explanation = `Key joints were visible in ${Math.round(visibilityRatio * 100)}% of sampled frames. Partial or occluded movements may be omitted from the count.`
+  }
+  return {
+    exercise,
+    visibleRepEstimate: count,
+    sampledFrames,
+    visibleFrames,
+    visibilityRatio,
+    completeness,
+    explanation,
+    estimateNotice: 'Visible movement estimate from 2D camera landmarks only. Does not certify exercise form, diagnose conditions, or guarantee injury prevention.',
+    events: Array.isArray(safe.events) ? safe.events : [],
+  }
+}

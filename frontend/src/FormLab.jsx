@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { evaluatePose, newRepState, advanceRep } from './formMetrics.js'
+import { evaluatePose, newRepState, advanceRep, summarizeMovementSession } from './formMetrics.js'
 import { bounded } from './formAsync.js'
 
 const WASM_URL = '/pose/wasm'
@@ -201,12 +201,32 @@ export default function FormLab({ canUpload = false }) {
         <strong>{feedback?.cue || status}</strong>
         {feedback && source === 'file' && <small>{status}</small>}
         {feedback?.angle != null && <p>Approximate {exercise === 'pushup' ? 'body line' : 'knee'} angle: {feedback.angle}°</p>}
-        {source !== 'none' && <div className="form-reps">
-          <b>{reps.count}</b><span>observed full movement{reps.count === 1 ? '' : 's'}</span>
-          <small>Visible frames: {reps.visibleFrames} / {reps.sampledFrames} · Partial and obscured reps may be missed.</small>
-          {source === 'file' && <small>Seeking resets the count. Play the clip from the start for a continuous estimate.</small>}
-          {source === 'file' && reps.events.length > 0 && <p>Observed at {reps.events.map(item => `${item.seconds}s`).join(' · ')}</p>}
-        </div>}
+        {(() => {
+          const summary = summarizeMovementSession(reps, exercise)
+          const exportSummary = () => {
+            const blob = new Blob([JSON.stringify(summary, null, 2) + '\n'], { type: 'application/json' })
+            const url = URL.createObjectURL(blob)
+            const link = document.createElement('a')
+            link.href = url
+            link.download = `form-lab-${exercise}-summary.json`
+            document.body.append(link)
+            link.click()
+            link.remove()
+            setTimeout(() => URL.revokeObjectURL(url), 1000)
+          }
+          return <div className="form-reps">
+            {source !== 'none' && <>
+              <b>{reps.count}</b><span>observed full movement{reps.count === 1 ? '' : 's'}</span>
+              <small>Visible frames: {reps.visibleFrames} / {reps.sampledFrames} · Partial and obscured reps may be missed.</small>
+              <small>{summary.explanation}</small>
+              {source === 'file' && <small>Seeking resets the count. Play the clip from the start for a continuous estimate.</small>}
+              {source === 'file' && reps.events.length > 0 && <p>Observed at {reps.events.map(item => `${item.seconds}s`).join(' · ')}</p>}
+            </>}
+            <button type="button" className="quiet-button" disabled={reps.sampledFrames === 0} onClick={exportSummary}>
+              Export movement summary (JSON)
+            </button>
+          </div>
+        })()}
         <small>Side view, full body in frame, good light. Never rely on this estimate to judge pain, joint loading, or injury risk.</small>
       </div>
     </div>
