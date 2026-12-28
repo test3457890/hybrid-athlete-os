@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { angle, evaluatePose, newRepState, advanceRep } from './formMetrics.js'
+import { angle, evaluatePose, newRepState, advanceRep, summarizeMovementSession } from './formMetrics.js'
 
 test('joint angle handles straight, bent, and missing landmarks', () => {
   assert.equal(angle({ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }), 180)
@@ -48,4 +48,23 @@ test('push-up count uses elbow bend and rejects single-frame jitter', () => {
   measure(180, 90, 0.5); measure(180, 90, 0.6)
   measure(180, 170, 1); measure(180, 170, 1.1)
   assert.equal(state.count, 1)
+})
+
+test('summarizeMovementSession reports completeness, neutral explanations, and non-diagnostic notice', () => {
+  const empty = summarizeMovementSession(newRepState(), 'squat')
+  assert.equal(empty.completeness, 'no-frames')
+  assert.equal(empty.visibleRepEstimate, 0)
+  assert.match(empty.estimateNotice, /Does not certify exercise form/i)
+
+  const occluded = summarizeMovementSession({ count: 1, sampledFrames: 10, visibleFrames: 5, events: [{ seconds: 2.1, count: 1 }] }, 'lunge')
+  assert.equal(occluded.completeness, 'partial-visibility')
+  assert.equal(occluded.visibilityRatio, 0.5)
+  assert.match(occluded.explanation, /50%/)
+
+  const noneVisible = summarizeMovementSession({ count: 0, sampledFrames: 8, visibleFrames: 0, events: [] }, 'pushup')
+  assert.equal(noneVisible.completeness, 'no-visible-landmarks')
+
+  const observed = summarizeMovementSession({ count: 3, sampledFrames: 20, visibleFrames: 18, events: [] }, 'squat')
+  assert.equal(observed.completeness, 'observed')
+  assert.equal(observed.visibilityRatio, 0.9)
 })
