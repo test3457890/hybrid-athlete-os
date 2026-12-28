@@ -49,3 +49,11 @@
 
 1. Confirm all CI checks in `.github/workflows/phase1.yml` pass on the Draft PR.
 2. Rebase/coordinate with open PRs `#30` and `#31` before merging into `main`.
+
+## 2026-12-28 Team mode integration
+
+- Merged PR #31 (sign-in cooldown, locked CI installs) and current `main` into the PR #30 branch with no conflicts.
+- `App checks` now runs on pushes to `main`, which had no application checks after a merge. Its actions are pinned to the commit SHAs behind the upstream tags.
+- Added weekly Dependabot updates for npm, pip and GitHub Actions.
+- Local Linux results: backend 28 passed, frontend form tests 11 passed, `npm run build` passed, `npm audit` and `pip-audit` reported no known vulnerabilities.
+- Not tested: physical phones, cameras, live Garmin access or App Store builds. Squad invites created before this change stop working; the squad owner must create a new one.
