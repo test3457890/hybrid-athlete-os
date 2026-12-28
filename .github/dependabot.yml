@@ -1,19 +1,35 @@
+# Monthly grouped updates. Security fixes are proposed as soon as they are available.
 version: 2
 updates:
   - package-ecosystem: npm
-    directory: /frontend
-    schedule: { interval: weekly }
-    open-pull-requests-limit: 5
+    directory: "/frontend"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    versioning-strategy: increase-if-necessary
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
-      frontend-minor: { update-types: [minor, patch] }
+      npm:
+        patterns: ["*"]
   - package-ecosystem: pip
-    directory: /backend
-    schedule: { interval: weekly }
-    open-pull-requests-limit: 5
+    directory: "/backend"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    versioning-strategy: increase-if-necessary
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
-      backend-minor: { update-types: [minor, patch] }
+      pip:
+        patterns: ["*"]
   - package-ecosystem: github-actions
-    directory: /
-    schedule: { interval: weekly }
+    directory: "/"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
     groups:
-      actions: { patterns: ["*"] }
+      actions:
+        patterns: ["*"]
