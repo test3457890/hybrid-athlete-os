@@ -162,6 +162,7 @@ def initialize():
         db.execute("INSERT OR IGNORE INTO account_sequence VALUES(1,0)")
         db.execute("UPDATE account_sequence SET last_id=max(last_id,(SELECT coalesce(max(id),0) FROM users))")
         for table, column, definition in [
+            ("squads", "invite_expires_at", "TEXT"),
             ("exercises", "video_url", "TEXT"),
             ("workout_sessions", "completed_at", "TEXT"),
             ("workout_sessions", "client_entry_id", "TEXT"),
@@ -173,6 +174,9 @@ def initialize():
             existing = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
             if column not in existing:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        db.execute("UPDATE squads SET invite_code='legacy:' || id "
+                   "WHERE invite_expires_at IS NULL AND invite_code NOT LIKE 'legacy:%' "
+                   "AND invite_code NOT LIKE 'sha256:%'")
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS readiness_client_id ON readiness_logs(user_id,client_entry_id)")
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS workout_client_id ON workout_sessions(user_id,client_entry_id)")
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS food_client_id ON food_logs(user_id,client_entry_id)")

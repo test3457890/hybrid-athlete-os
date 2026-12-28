@@ -5,7 +5,7 @@ export const choices = {
   allergens: ['Allergen list', 'Use ingredients you list to screen text. Matches can be missed.'],
   nutrition: ['Nutrition and fueling logs', 'Save meals, targets and event plans to the training server.'],
   readiness: ['Readiness check-ins', 'Save your energy and recovery inputs, including imported check-ins.'],
-  wearables: ['Garmin wearable preview', 'Send a key and date to Garmin through your training server and show the returned records.'],
+  wearables: ['Wearable activity and Garmin preview', 'Save summaries from exported activities or optionally send a key and date to Garmin through your training server.'],
   squads: ['Squads', 'Join squads and post shared events. Workout sharing is a separate choice in each squad.'],
   squad_fueling: ['Squad fueling plans', 'Allow a fueling plan to be shared when you select a squad for that plan.'],
   coach: ['AI coach', 'Send questions to Ollama on your training server. Responses can be wrong.'],

@@ -1,7 +1,8 @@
+import hashlib
 import json
 import os
 import secrets
-from datetime import date, datetime, UTC
+from datetime import date, datetime, timedelta, UTC
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -58,7 +59,7 @@ class SessionCreate(BaseModel):
     date: date
     split_type: str = Field(max_length=50)
     notes: str = Field(default="", max_length=2000)
-    squad_id: int | None = None
+    squad_id: int | None = Field(default=None, gt=0)
 
 
 class SetCreate(BaseModel):
@@ -98,7 +99,17 @@ class SquadCreate(BaseModel):
 
 
 class SquadJoin(BaseModel):
-    invite_code: str
+    invite_code: str = Field(min_length=1, max_length=100)
+
+
+def squad_invite_hash(code):
+    return "sha256:" + hashlib.sha256(code.encode()).hexdigest()
+
+
+def new_squad_invite():
+    code = secrets.token_urlsafe(24)
+    expiry = (datetime.now(UTC) + timedelta(hours=24)).isoformat()
+    return code, expiry
 
 
 class ShareSettings(BaseModel):
@@ -291,6 +302,7 @@ def mount(app, current_user):
     @app.post("/api/workouts", status_code=201)
     def create_workout(item: SessionCreate, user=Depends(current_user)):
         with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             if item.squad_id:
                 require(db, user["id"], "squads")
             if item.squad_id and not db.execute("SELECT 1 FROM squad_members WHERE squad_id=? AND user_id=?",
@@ -352,28 +364,46 @@ def mount(app, current_user):
 
     @app.post("/api/squads", status_code=201)
     def create_squad(item: SquadCreate, user=Depends(squads_access)):
-        code = secrets.token_urlsafe(20)
+        code, expiry = new_squad_invite()
         with connect() as db:
             db.execute("BEGIN IMMEDIATE")
             require(db, user["id"], "squads", user["privacy_revision"])
             squad_id = db.execute(
-                "INSERT INTO squads(name,invite_code,created_by_user_id) VALUES(?,?,?)",
-                (item.name, code, user["id"]),
+                "INSERT INTO squads(name,invite_code,created_by_user_id,invite_expires_at) VALUES(?,?,?,?)",
+                (item.name, squad_invite_hash(code), user["id"], expiry),
             ).lastrowid
             db.execute("INSERT INTO squad_members(squad_id,user_id,role) VALUES(?,?,'owner')",
                        (squad_id, user["id"]))
-        return {"id": squad_id, "invite_code": code}
+        return {"id": squad_id, "invite_code": code, "expires_at": expiry}
+
+    @app.post("/api/squads/{squad_id}/invite", status_code=201)
+    def replace_invite(squad_id: int, user=Depends(squads_access)):
+        code, expiry = new_squad_invite()
+        with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            require(db, user["id"], "squads", user["privacy_revision"])
+            updated = db.execute(
+                "UPDATE squads SET invite_code=?,invite_expires_at=? WHERE id=? AND created_by_user_id=?",
+                (squad_invite_hash(code), expiry, squad_id, user["id"]),
+            )
+            if not updated.rowcount:
+                raise HTTPException(404, "Squad not found")
+        return {"invite_code": code, "expires_at": expiry}
 
     @app.post("/api/squads/join")
     def join_squad(item: SquadJoin, user=Depends(squads_access)):
         with connect() as db:
             db.execute("BEGIN IMMEDIATE")
             require(db, user["id"], "squads", user["privacy_revision"])
-            squad = db.execute("SELECT id FROM squads WHERE invite_code=?", (item.invite_code,)).fetchone()
+            squad = db.execute("SELECT id FROM squads WHERE invite_code=? AND invite_expires_at>?",
+                               (squad_invite_hash(item.invite_code), datetime.now(UTC).isoformat())).fetchone()
             if not squad:
-                raise HTTPException(404, "Invite not found")
-            db.execute("INSERT OR IGNORE INTO squad_members(squad_id,user_id,role) VALUES(?,?,'member')",
-                       (squad["id"], user["id"]))
+                raise HTTPException(404, "Invite is invalid or expired")
+            joined = db.execute("INSERT OR IGNORE INTO squad_members(squad_id,user_id,role) VALUES(?,?,'member')",
+                                (squad["id"], user["id"]))
+            if not joined.rowcount:
+                raise HTTPException(409, "You already belong to this squad")
+            db.execute("UPDATE squads SET invite_expires_at=NULL WHERE id=?", (squad["id"],))
         return {"id": squad["id"]}
 
     @app.get("/api/squads")
