@@ -107,7 +107,9 @@ def test_readiness_summary_and_csv_export(tmp_path, monkeypatch):
     headers = {"Authorization": f"Bearer {token}"}
     enable(c, headers, "readiness")
 
-    empty = c.get("/api/readiness/summary", headers=headers).json()
+    empty_response = c.get("/api/readiness/summary", headers=headers)
+    assert empty_response.headers["cache-control"] == "no-store"
+    empty = empty_response.json()
     assert empty["entry_count"] == 0 and empty["rhr_baseline_ready"] is False
     assert "not medical advice" in empty["disclaimer"].lower()
 
@@ -127,13 +129,25 @@ def test_readiness_summary_and_csv_export(tmp_path, monkeypatch):
         }).status_code == 201
     complete = c.get("/api/readiness/summary", headers=headers).json()
     assert complete["rhr_baseline_ready"] is True
+    assert complete["rhr_baseline_days_present"] == 7
 
     csv_resp = c.get("/api/readiness/export.csv", headers=headers)
     assert csv_resp.status_code == 200
     assert "readiness-checkins.csv" in csv_resp.headers["content-disposition"]
+    assert csv_resp.headers["cache-control"] == "no-store"
     lines = csv_resp.text.splitlines()
     assert lines[0] == "date,source_provider,rhr_7d,body_battery,sleep_score,energy_1_to_10,activity_tags,alert_status"
     assert len(lines) == 8
     assert "2026-12-01" in csv_resp.text and "manual" in csv_resp.text
     assert c.get("/api/readiness/export.csv").status_code in (401, 403)
     assert c.get("/api/readiness/summary").status_code in (401, 403)
+
+    # Seven historical measurements do not establish a baseline for a later window.
+    for _ in range(7):
+        assert c.post("/api/readiness", headers=headers, json={
+            "date": "2026-12-28", "rhr_7d": 58, "energy_1_to_10": 6,
+        }).status_code == 201
+    later = c.get("/api/readiness/summary", headers=headers).json()
+    assert later["rhr_entries_present"] == 14
+    assert later["rhr_baseline_days_present"] == 1
+    assert later["rhr_baseline_ready"] is False
