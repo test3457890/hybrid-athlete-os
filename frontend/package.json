@@ -15,7 +15,7 @@
     "native:ios": "node scripts/build-native.mjs ios"
   },
   "dependencies": {
-    "@garmin/fitsdk": "21.223.0",
+    "@garmin/fitsdk": "21.225.0",
     "@mediapipe/tasks-vision": "1.5.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
